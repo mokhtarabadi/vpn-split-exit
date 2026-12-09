@@ -1,5 +1,7 @@
 # Secrets — never commit the real Proton download (contains WireGuard PrivateKey).
 proton/proton.conf
+proton/*.bak
+proton/*.conf.bak
 proton/*.key
 *.key
 .env
