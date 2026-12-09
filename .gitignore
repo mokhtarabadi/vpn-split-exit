@@ -1,0 +1,26 @@
+# Secrets — never commit the real Proton download (contains WireGuard PrivateKey).
+proton/proton.conf
+proton/*.key
+*.key
+.env
+.env.*
+
+# Release artifacts / binaries (fetch via release + checksums.txt).
+*.zip
+staging/usque
+staging/*.zip
+
+# Editor / OS noise.
+.DS_Store
+*.swp
+*~
+
+# Goal plugin runtime state (external scratch, never task truth).
+.opencode/goals/
+.opencode/goal-state.json
+.opencode/goal-evidence.json
+.opencode/STOP_GOAL
+STOP_GOAL
+
+# Brain session transcripts.
+tasks/.sessions/

@@ -1,0 +1,9 @@
+[Unit]
+# The split-tunnel config must win over whatever sits in /etc/wireguard:
+# re-render it from the Proton download right before wg-quick reads it.
+# If rendering fails, the unit fails and the tunnel stays down, which keeps
+# SSH reachable instead of replacing the default route with a full tunnel.
+After=network-online.target
+
+[Service]
+ExecStartPre=/bin/bash @DIR@/render-config.sh
