@@ -1,9 +1,11 @@
-# Secrets — never commit the real Proton download (contains WireGuard PrivateKey).
+# Secrets — never commit real keys or configs (placeholders only in repo).
 proton/proton.conf
 proton/*.bak
 proton/*.conf.bak
 proton/*.key
 *.key
+key.pem
+*.local.yaml
 .env
 .env.*
 
@@ -11,6 +13,13 @@ proton/*.key
 *.zip
 staging/usque
 staging/*.zip
+
+# Runtime / secret state (tailscale, mihomo cache, python).
+*.state
+profile-data/
+tailscale/
+__pycache__/
+ts-relay/clients/ruleset/*.txt
 
 # Editor / OS noise.
 .DS_Store

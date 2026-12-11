@@ -6,6 +6,7 @@ Headless-Linux split exit: Google traffic through Proton WireGuard, everything e
 
 - `proton/` — WireGuard split tunnel (Google-only). See `proton/README.md` (setup) + `proton/DECISIONS.md`.
 - `usque/` — WARP nativetun unit + connect/disconnect route hooks. See `usque/README.md` + `usque/DECISIONS.md`.
+- `ts-relay/` — TLS SNI relay for `*.tailscale.com` + Mihomo clients + Xray server. See `ts-relay/README.md` + `ts-relay/DECISIONS.md` (ADR-001 import, ADR-002 scope split 22/443).
 - `staging/` — third-party usque release artifacts + checksums. Upstream README kept as-is. See `staging/DECISIONS.md`.
 - `tasks/` — Kanban task files (source of truth).
 

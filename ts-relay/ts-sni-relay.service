@@ -1,0 +1,18 @@
+[Unit]
+Description=TLS SNI relay for *.tailscale.com (bypass IP block on control-plane/DERP)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+# Re-ensure firewall + reply-path routing on every start (reboot-safe, idempotent).
+ExecStartPre=/usr/local/bin/ts-relay-net.sh
+ExecStart=/usr/bin/python3 /usr/local/bin/ts-sni-relay.py 443
+Restart=always
+RestartSec=3
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

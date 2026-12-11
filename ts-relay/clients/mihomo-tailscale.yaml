@@ -1,0 +1,189 @@
+# Mihomo client - Tailscale outbound (Iran optimized, UDP-only DNS)
+# Same base as mihomo-client.yaml, but foreign traffic goes via Tailscale exit-node.
+# Iranian traffic bypasses (DIRECT). No Hysteria2 / Xray needed for this config.
+# REQUIREMENT: tailnet must have an exit-node OUTSIDE Iran (exit-node: auto:any).
+# Without an exit-node, only 100.64.0.0/10 tailnet IPs work, public internet fails.
+
+mixed-port: 7890
+allow-lan: false
+mode: rule
+log-level: info
+# IPv6 ON here: Tailscale + exit-node fully support v6 end-to-end.
+# (mihomo-client.yaml stays ipv6:false — its upstream SOCKS5 has no IPv6.)
+ipv6: true
+external-controller: 127.0.0.1:9090
+unified-delay: true
+tcp-concurrent: true
+find-process-mode: strict
+
+# Static hosts: forwarder with clean IP (see ../README.md).
+# tsnet itself uses the PHONE's OS resolver (/system/etc/hosts), NOT this block.
+# This block keeps app-level DNS consistent. If forwarder IP changes, update BOTH here and phone hosts.
+hosts:
+  'controlplane.tailscale.com': [194.76.154.73]
+  'login.tailscale.com': [194.76.154.73]
+  'derp1.tailscale.com': [194.76.154.73]
+  'derp2.tailscale.com': [194.76.154.73]
+  'derp3.tailscale.com': [194.76.154.73]
+
+profile:
+  store-selected: true
+  store-fake-ip: true
+
+sniffer:
+  enable: true
+  sniff:
+    HTTP:
+      ports: [80, 8080-8880]
+      override-destination: true
+    TLS:
+      ports: [443, 8443]
+      override-destination: true
+    QUIC:
+      ports: [443, 8443]
+      override-destination: true
+
+tun:
+  enable: true
+  stack: mixed
+  auto-route: true
+  auto-detect-interface: true
+  dns-hijack:
+    - any:53
+    - tcp://any:53
+  strict-route: true
+  mtu: 9000
+  udp-timeout: 300
+  # IPv6 via TUN (full-tunnel, same as v4). TUN address + default v6 route.
+  inet6-address:
+    - fdfe:dcba:9876::1/126
+  route-address:
+    - 0.0.0.0/1
+    - 128.0.0.0/1
+    - ::/0
+  route-exclude-address:
+    - 178.22.122.100/32   # Iranian DNS - direct
+    - 185.51.200.2/32
+    - 78.157.42.100/32
+    - 78.157.42.101/32
+    - 192.200.0.101/32    # Tailscale control-plane (hosts-pinned) - never via TUN
+    - 192.200.0.102/32
+    - 192.200.0.107/32
+    - 192.200.0.109/32
+    - 194.76.154.73/32    # SNI forwarder (clean IP) - direct, never via TUN/Tailscale
+
+dns:
+  enable: true
+  ipv6: true   # AAAA enabled; PROXY domains get fake-ipv6 (no leak), DIRECT get real AAAA via Iranian UDP DNS
+  cache-algorithm: arc
+  prefer-h3: false        # Iran: keep false, all DNS plain UDP except ts://
+  use-hosts: true
+  use-system-hosts: false
+  listen: 0.0.0.0:1053
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.18.0.0/16
+  fake-ip-range6: "fd11:9:9:6::/64"  # fake IPv6 for PROXY domains (same filter list below applies)
+  fake-ip-filter-mode: blacklist
+  fake-ip-filter:
+    - '*.lan'
+    - '*.local'
+    - '*.arpa'
+    - '*.ts.net'          # Tailscale MagicDNS - must get real 100.x, never fake-ip
+    - '*.tailscale.com'
+    - 'localhost.ptlogin2.qq.com'
+    - 'time.*'
+    - 'ntp.*'
+  respect-rules: true
+  default-nameserver:
+    - 178.22.122.100
+    - 185.51.200.2
+  proxy-server-nameserver: # resolves controlplane.tailscale.com - UDP only in Iran
+    - 178.22.122.100
+    - 185.51.200.2
+  direct-nameserver:
+    - 178.22.122.100
+    - 185.51.200.2
+  direct-nameserver-follow-policy: false
+  nameserver-policy:
+    "rule-set:ir":
+      - 178.22.122.100
+      - 185.51.200.2
+    "+.ts.net":           # MagicDNS via Tailscale outbound
+      - ts://tailscale
+    "+.tailscale.com":
+      - ts://tailscale
+  nameserver:
+    - 178.22.122.100
+    - 185.51.200.2
+
+proxies:
+  - name: "tailscale"
+    type: tailscale
+    hostname: mihomo-ir
+    auth-key: tskey-auth-xxxx  # <-- REPLACE with your auth key (https://login.tailscale.com/admin/settings/keys)
+    # control-url: https://controlplane.tailscale.com  # default; uncomment for Headscale
+    # control-url: https://headscale.example.com
+    state-dir: ./tailscale     # tsnet state dir
+    ephemeral: false
+    udp: true                  # enable UDP (needed for QUIC/voice)
+    accept-routes: true        # accept subnet routes from tailnet
+    exit-node: auto:any        # REQUIRED for public internet via Tailscale; use exit-node hostname/IP to pin
+    exit-node-allow-lan-access: true
+    # dialer-proxy: ""         # if controlplane blocked in Iran, set to a DIRECT-capable proxy name
+    # interface-name: ""       # optionally pin egress interface
+    # routing-mark: 6666
+    # ip-version: ipv4-prefer
+
+proxy-groups:
+  - name: "PROXY"
+    type: select
+    proxies:
+      - tailscale
+      - DIRECT
+
+rule-providers:
+  private:
+    type: http
+    format: text
+    behavior: ipcidr
+    url: "https://raw.githubusercontent.com/Chocolate4U/Iran-clash-rules/release/private.txt"
+    path: ./ruleset/private.txt
+    interval: 86400
+    proxy: DIRECT   # bootstrap: download DIRECT, not via Tailscale (which is down at first boot)
+  ir:
+    type: http
+    format: text
+    behavior: domain
+    url: "https://raw.githubusercontent.com/Chocolate4U/Iran-clash-rules/release/ir.txt"
+    path: ./ruleset/ir.txt
+    interval: 86400
+    proxy: DIRECT
+  ircidr:
+    type: http
+    format: text
+    behavior: ipcidr
+    url: "https://raw.githubusercontent.com/Chocolate4U/Iran-clash-rules/release/ircidr.txt"
+    path: ./ruleset/ircidr.txt
+    interval: 86400
+    proxy: DIRECT
+  category-ads-all:
+    type: http
+    format: text
+    behavior: domain
+    url: "https://raw.githubusercontent.com/Chocolate4U/Iran-clash-rules/release/category-ads-all.txt"
+    path: ./ruleset/category-ads-all.txt
+    interval: 86400
+    proxy: DIRECT
+
+rules:
+  - IP-CIDR,178.22.122.100/32,DIRECT,no-resolve
+  - IP-CIDR,185.51.200.2/32,DIRECT,no-resolve
+  - IP-CIDR,78.157.42.100/32,DIRECT,no-resolve
+  - IP-CIDR,78.157.42.101/32,DIRECT,no-resolve
+  - IP-CIDR,192.200.0.0/24,DIRECT,no-resolve   # Tailscale control-plane range (hosts-pinned)
+  - IP-CIDR,194.76.154.73/32,DIRECT,no-resolve  # SNI forwarder - must stay DIRECT (no chicken-egg via Tailscale)
+  - RULE-SET,private,DIRECT,no-resolve
+  - RULE-SET,category-ads-all,REJECT
+  - RULE-SET,ir,DIRECT
+  - RULE-SET,ircidr,DIRECT,no-resolve
+  - MATCH,PROXY   # foreign -> tailscale exit-node, Iranian already bypassed above

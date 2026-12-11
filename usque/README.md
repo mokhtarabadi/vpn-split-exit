@@ -12,7 +12,7 @@ from `probe-split.sh`, run as root).
 | Everything else v6 | `tun0`                            | IPv6 CDG/FR, warp=on             |
 | Spotify            | `tun0` (WARP) — tried Proton CIDRs, removed: no official feed, live traffic is Fastly/Akamai/GCP and missed the legacy list | measured per-endpoint, see below |
 | cloudflared tunnel | `tun0` (WARP) — Cloudflare edge over WARP is on-net and healthy; service active, edge connection present | `systemctl is-active cloudflared` + established :443 to edge |
-| SSH / control      | `ens3` pinned (gateway, WARP+Proton endpoints, established SSH peers pinned before the default flip) | session survived cutover |
+| SSH / control      | `ens3` pinned (gateway, WARP+Proton endpoints, established SSH peers pinned before the default flip) + `ssh-link.sh` reply-path mark (sport 22 → table 101) for new/roaming peers | session survived cutover |
 
 Exit IPs change over time; the table records one observation, not a contract.
 Tailscale exit-node peers inherit this table (the exit node forwards with the
@@ -26,6 +26,8 @@ before the default flip; this session survived the cutover).
 | ---- | ---- |
 | `usque-nativetun.service` | systemd unit: `usque --config /etc/usque/config.json nativetun --on-connect/--on-disconnect ... --always-reconnect` |
 | `usque-up.sh` | connect hook: pins gw + WARP/Proton endpoints + SSH peers via ens3, then flips default v4+v6 to the TUN, re-asserts Proton specifics |
+| `usque/ssh-link.sh` | reply-path policy route for ALL inbound SSH (sport 22 → table 101 via gw): covers new/roaming peer IPs that step-3 pins miss; idempotent |
+| `usque/usque-ssh-link.service` | oneshot unit running `ssh-link.sh` (reboot-safe); install: copy both files, `daemon-reload`, `enable --now` |
 | `usque-down.sh` | disconnect hook: restores the ens3 default from `/run/usque-gw` |
 | `install-root.sh` | one-shot root bootstrap (steps 1-5; re-runnable) |
 | `finish-root.sh` | root repair loop: hook log, tailscale install, default-route re-cut, probe |
