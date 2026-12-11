@@ -136,6 +136,14 @@ which uses the phone OS DNS — so the phone needs `/system/etc/hosts` entries
 (root) pointing controlplane/login/derp1-3 at the forwarder IP. The `hosts:`
 block in `mihomo-tailscale.yaml` only affects app DNS, kept in sync anyway.
 After changing hosts, wipe stale tsnet state and log in fresh.
+Editing `/system/etc/hosts` directly never works (read-only original); use a
+systemless-hosts module that bind-mounts its own file over it — current pick
+is [bindhosts](https://github.com/bindhosts/bindhosts) (APatch/KernelSU/Magisk,
+WebUI for custom rules). Add ONLY the five forwarder lines as custom rules and
+skip its adblock sources. If default sources get enabled by accident (tens of
+thousands of blocked entries), recover with `su -c bindhosts --force-reset`
+(or the manager action button), then re-add the custom rules and verify with
+`tail /system/etc/hosts`.
 
 ## 3. Client (Mihomo) - OPTIMIZED for Iran
 
