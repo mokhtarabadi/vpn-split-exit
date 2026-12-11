@@ -10,6 +10,7 @@
 - ts-relay slice: `ts-relay/` SNI relay (443-only, table 100/mark `0x1`) + `clients/` Mihomo yamls + `server/` Xray Hysteria2 (secrets as placeholders, ADR-001/002).
 - ts-relay docs: `SETUP.md` notes `SKIP_SYSTEM_IPV6_CHECK=1` for clients on v6-less LANs (forces TUN v6 + AAAA via the v6-capable exit node).
 - ts-relay docs: `SETUP.md` names the bindhosts module for phone hosts entries (custom rules only, force-reset recovery).
+- Governance audit: `.gitignore` covers `.opencode/goal-gc.log`; `docs/conventions.md` gains Task-Number Reference Discipline.
 
 ### Changed
 

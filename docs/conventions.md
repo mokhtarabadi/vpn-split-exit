@@ -28,6 +28,10 @@ Each slice keeps colocated `README.md` + `DECISIONS.md` with code pointers. One-
 
 Native `edit`/`write` tools only for creating or modifying files. Banned for edits: python, shell, heredocs, `sed -i`. Shell stays read-only for file content (grep, cat, diff, ls, git status). Non-unique anchors fail loudly, never forced.
 
+## Task-Number Reference Discipline
+
+Task numbers live only in code comments, CHANGELOG entries, task files, history archives, and HTML comments. Never in prompt prose, headings, or skill instructions.
+
 ## Verification
 
 Test-suite runs start with `rtk test <cmd>`; on failure re-run raw for diagnostics. `bash -n` for every edited shell script. `git check-ignore -v` for every secret path before any staging. No completion claim without exit 0 + recorded evidence.

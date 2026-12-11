@@ -30,8 +30,12 @@ ts-relay/clients/ruleset/*.txt
 .opencode/goals/
 .opencode/goal-state.json
 .opencode/goal-evidence.json
+.opencode/goal-gc.log
 .opencode/STOP_GOAL
 STOP_GOAL
 
 # Brain session transcripts.
 tasks/.sessions/
+
+# Custom Context MCP reports
+context-reports/
