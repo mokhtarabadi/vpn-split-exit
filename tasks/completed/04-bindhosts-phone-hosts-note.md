@@ -1,9 +1,10 @@
 # Task 04: document bindhosts systemless-hosts workflow for phones
 
-**File:** `tasks/qa/04-bindhosts-phone-hosts-note.md`
+**File:** `tasks/completed/04-bindhosts-phone-hosts-note.md`
 **Source:** manager
 **Type:** docs
-**Status:** in-progress
+**Status:** closed
+**Finished:** 2026-12-11T10:15:02Z
 **Submitted:** 2026-12-11T10:10:21Z
 **Started:** 2026-12-11T10:10:18Z
 
@@ -48,39 +49,10 @@ Follow-up to tasks 02-03 (closed). Verified on device 2026-12-11: editing `/syst
 
 Docs-only follow-up to closed tasks 02-03; no code or secrets touched.
 
+QA 2026-12-11: QA_PASSED (accuracy, recovery, no secrets, hygiene). Review 2026-12-11: approved, PO_REVIEW_PENDING (F1-F3, no issues).
+
 ## Factual Git Diff
 
 <!-- BEGIN_GIT_DIFF -->
-```diff
-diff --git a/CHANGELOG.md b/CHANGELOG.md
-index 72604f6..b383f1a 100644
---- a/CHANGELOG.md
-+++ b/CHANGELOG.md
-@@ -9,6 +9,7 @@
- - SSH reply-path fix: `usque/ssh-link.sh` + `usque/usque-ssh-link.service` (sport-22 mark `0x2` → table 101 via physical gateway; covers new/roaming peer IPs that on-connect peer pins miss; ADR-003).
- - ts-relay slice: `ts-relay/` SNI relay (443-only, table 100/mark `0x1`) + `clients/` Mihomo yamls + `server/` Xray Hysteria2 (secrets as placeholders, ADR-001/002).
- - ts-relay docs: `SETUP.md` notes `SKIP_SYSTEM_IPV6_CHECK=1` for clients on v6-less LANs (forces TUN v6 + AAAA via the v6-capable exit node).
-+- ts-relay docs: `SETUP.md` names the bindhosts module for phone hosts entries (custom rules only, force-reset recovery).
-
- ### Changed
-
-diff --git a/ts-relay/SETUP.md b/ts-relay/SETUP.md
-index 94a086e..64645a3 100644
---- a/ts-relay/SETUP.md
-+++ b/ts-relay/SETUP.md
-@@ -136,6 +136,14 @@ which uses the phone OS DNS — so the phone needs `/system/etc/hosts` entries
- (root) pointing controlplane/login/derp1-3 at the forwarder IP. The `hosts:`
- block in `mihomo-tailscale.yaml` only affects app DNS, kept in sync anyway.
- After changing hosts, wipe stale tsnet state and log in fresh.
-+Editing `/system/etc/hosts` directly never works (read-only original); use a
-+systemless-hosts module that bind-mounts its own file over it — current pick
-+is [bindhosts](https://github.com/bindhosts/bindhosts) (APatch/KernelSU/Magisk,
-+WebUI for custom rules). Add ONLY the five forwarder lines as custom rules and
-+skip its adblock sources. If default sources get enabled by accident (tens of
-+thousands of blocked entries), recover with `su -c bindhosts --force-reset`
-+(or the manager action button), then re-add the custom rules and verify with
-+`tail /system/etc/hosts`.
-
- ## 3. Client (Mihomo) - OPTIMIZED for Iran
-```
+**Factual Git Diff:** Stored in Commit Hash: `a01822e5a0dfd80d7f030e66d20937b421f38458`
 <!-- END_GIT_DIFF -->
