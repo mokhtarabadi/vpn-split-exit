@@ -11,7 +11,7 @@
 #   - The host default route stays via ens3 in the MAIN table until the very
 #     last step. Endpoint pins + established-SSH pins are installed FIRST,
 #     so flipping the default cannot lock out the current SSH session.
-#   - Google/Spotify stay on Proton (more-specific wg-quick routes win over
+#   - Google stays on Proton (more-specific wg-quick routes win over
 #     the tunnel default by longest-prefix match); re-asserted here in case
 #     Proton restarted after usque.
 # Must be idempotent: use `ip route replace`.
@@ -20,8 +20,8 @@ set -euo pipefail
 IFACE="${USQUE_IFACE:?USQUE_IFACE not set}"
 ENDPOINT="${USQUE_ENDPOINT:-}"
 
-GW="$(ip route show default | awk '/^default/ {print $3; exit}')"
-DEV="$(ip route show default | awk '/^default/ {print $5; exit}')"
+GW="$(ip route show default | awk '/^default via / {print $3; exit}')"
+DEV="$(ip route show default | awk '/^default via / {print $5; exit}')"
 if [[ -z ${GW:-} || -z ${DEV:-} ]]; then
 	# No ens3 default (already flipped by an earlier run?): recover gateway
 	# from the stored file, else from DHCP lease, else fail loudly.

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Sibling Docs: usque/README.md | Decisions: usque/DECISIONS.md
-# Root bootstrap for the Proton-Google/Spotify + WARP-rest split exit.
+# Root bootstrap for the Proton-Google + WARP-rest split exit.
 #
 #   sudo bash install-root.sh [--name mywarp] [--authkey tskey-...]
 #
@@ -9,7 +9,7 @@
 #      prep; checksum already verified there).
 #   2. Register personal WARP once (skipped if /etc/usque/config.json exists).
 #   3. Install the usque-nativetun systemd unit + route hooks, enable + start.
-#   4. Re-render the Proton split config (Google+Spotify, v4+v6) and restart
+#   4. Re-render the Proton split config (Google, v4+v6) and restart
 #      wg-quick@proton so its specifics exist before the tunnel default.
 #   5. Install Tailscale and advertise this host as an exit node (needs
 #      --authkey once, or an interactive `tailscale up` afterwards; admin
@@ -44,6 +44,7 @@ echo "--- [2/5] WARP registration (personal) ---"
 install -d -m 700 /etc/usque
 install -m 755 "$SRC_DIR/usque-up.sh" /etc/usque/usque-up.sh
 install -m 755 "$SRC_DIR/usque-down.sh" /etc/usque/usque-down.sh
+install -m 755 "$SRC_DIR/ssh-link.sh" /etc/usque/ssh-link.sh
 if [[ -f /etc/usque/config.json ]]; then
 	echo "config exists, skipping register"
 else
@@ -53,12 +54,15 @@ fi
 
 echo "--- [3/5] usque-nativetun service ---"
 install -m 644 "$SRC_DIR/usque-nativetun.service" /etc/systemd/system/usque-nativetun.service
+install -m 644 "$SRC_DIR/usque-ssh-link.service" /etc/systemd/system/usque-ssh-link.service
 systemctl daemon-reload
 systemctl enable --now usque-nativetun.service
+systemctl enable usque-ssh-link.service
+systemctl restart usque-ssh-link.service
 sleep 8
 systemctl is-active usque-nativetun.service
 
-echo "--- [4/5] proton split (Google+Spotify, v4+v6) ---"
+echo "--- [4/5] proton split (Google, v4+v6) ---"
 bash "$SRC_DIR/../proton/render-config.sh"
 if systemctl is-active --quiet wg-quick@proton.service; then
 	systemctl restart wg-quick@proton.service

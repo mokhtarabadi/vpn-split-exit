@@ -3,7 +3,7 @@ Description=usque WARP native TUN (default route for split exit)
 After=network-online.target wg-quick@proton.service
 Wants=network-online.target
 # Proton first: its more-specific routes must exist before/while the tunnel
-# default is installed, so Google/Spotify never leaks via WARP mid-flap.
+# default is installed, so Google never leaks via WARP mid-flap.
 
 [Service]
 Type=simple

@@ -1,4 +1,4 @@
-# Split exit: Proton (Google/Spotify) + WARP (rest)
+# Split exit: Proton (Google) + WARP (rest)
 
 Host split-tunnel exit node. Verified working 2026-12-09 (ALL-CHECKS-PASSED
 from `probe-split.sh`, run as root).
@@ -27,12 +27,10 @@ before the default flip; this session survived the cutover).
 | `usque-nativetun.service` | systemd unit: `usque --config /etc/usque/config.json nativetun --on-connect/--on-disconnect ... --always-reconnect` |
 | `usque-up.sh` | connect hook: pins gw + WARP/Proton endpoints + SSH peers via ens3, then flips default v4+v6 to the TUN, re-asserts Proton specifics |
 | `usque/ssh-link.sh` | reply-path policy route for ALL inbound SSH (sport 22 → table 101 via gw): covers new/roaming peer IPs that step-3 pins miss; idempotent |
-| `usque/usque-ssh-link.service` | oneshot unit running `ssh-link.sh` (reboot-safe); install: copy both files, `daemon-reload`, `enable --now` |
+| `usque/usque-ssh-link.service` | oneshot unit running `/etc/usque/ssh-link.sh` (reboot-safe); installed by `install-root.sh` |
 | `usque-down.sh` | disconnect hook: restores the ens3 default from `/run/usque-gw` |
-| `install-root.sh` | one-shot root bootstrap (steps 1-5; re-runnable) |
-| `finish-root.sh` | root repair loop: hook log, tailscale install, default-route re-cut, probe |
-| `probe-split.sh` | verification: routes, interface-bound egress, handshake, units |
-| `run-as-root.sh` | sudo wrapper for non-interactive runs (password via env, never in files) |
+| `install-root.sh` | one-shot root bootstrap (steps 1-5 + `usque-ssh-link.service`; re-runnable) |
+| `probe-split.sh` | consolidated verification: routes, interface-bound egress, handshake, units, forwarding, DNS, SSH |
 | `../staging/usque` | usque v4.2.1 linux_amd64 binary (sha256 verified against release checksums) |
 
 Live state (root-owned, not in repo): `/etc/usque/config.json` (mode 600,
@@ -41,13 +39,10 @@ personal WARP identity), `/etc/systemd/system/usque-nativetun.service`,
 
 ## Proton side
 
-`../proton/render-config.sh` renders 16 Google v4 + 3 Spotify v4
-(best-effort legacy list: 78.31.8.0/21, 193.182.8.0/21, 194.68.28.0/22) +
-14 Google v6 CIDRs (from `gstatic.com/ipranges/goog.json`), keeps the
-dual-stack inner `Address`, strips `DNS`. Spotify publishes no official
-feed; part of its traffic already rides the Google ranges (GCP/CDN).
-Verify Spotify with: `getent ahosts ap-gew4.spotify.com` then
-`ip route get <ip>` (want `dev proton`).
+`../proton/render-config.sh` renders 16 Google v4 + 14 Google v6 CIDRs
+(from `gstatic.com/ipranges/goog.json`), keeps the dual-stack inner
+`Address`, and strips `DNS`. Spotify publishes no official feed and was
+removed from Proton split routing (its traffic rides `tun0` WARP).
 
 ## Verification
 

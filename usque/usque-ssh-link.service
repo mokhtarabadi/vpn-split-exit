@@ -7,7 +7,7 @@ Wants=network-online.target
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/home/mohammad/vpn/usque/ssh-link.sh
+ExecStart=/etc/usque/ssh-link.sh
 
 [Install]
 WantedBy=multi-user.target

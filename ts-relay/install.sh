@@ -13,7 +13,6 @@ install -m 644 ts-sni-relay.service /etc/systemd/system/ts-sni-relay.service
 # Drop the legacy multiport (22,443) rule from the earlier experiment — SSH now
 # lives in ~/vpn (usque/ssh-link.sh, mark 0x2/table 101). Then (re)install the
 # 443-only rule via ts-relay-net.sh.
-/usr/local/bin/ts-relay-net.sh
 iptables -t mangle -D OUTPUT -p tcp -m multiport --sports 22,443 -j MARK --set-mark 0x1 2>/dev/null || true
 /usr/local/bin/ts-relay-net.sh
 sleep 1

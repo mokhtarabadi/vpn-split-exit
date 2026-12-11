@@ -33,3 +33,10 @@
 - **Rollback:** `systemctl disable --now usque-ssh-link`; delete the mark rule
   (`iptables -t mangle -D OUTPUT -p tcp --sport 22 -j MARK --set-mark 0x2`),
   rule 1001 and table 101.
+
+## [2026-12-11] ADR-004: Consolidate probe/bootstrap scripts and harden hook/ssh-link paths
+
+- **Context:** Audit against upstream `usque` v4.2.1 docs and DSP revealed redundant one-off scripts (`finish-root.sh`, `run-as-root.sh`, `smoke-root.sh`), `set -uo pipefail` instead of `set -euo pipefail`, a `default via` parsing bug in `usque-up.sh` on reconnect, and `usque-ssh-link.service` pointing at the repo path instead of `/etc/usque/ssh-link.sh`.
+- **Decision:** Remove `finish-root.sh`, `run-as-root.sh`, and `smoke-root.sh` after merging forwarding/DNS/SSH/service checks into `probe-split.sh`; fix `default via` parsing in `usque-up.sh`; install `ssh-link.sh` and `usque-ssh-link.service` in `install-root.sh` using `/etc/usque/ssh-link.sh`.
+- **Consequences:** Single consolidated verification script (`probe-split.sh`), DSP-compliant `set -euo pipefail` across all scripts, and reboot-safe `/etc/usque/` service paths.
+- **Rollback:** Restore removed scripts from git history; revert `usque-ssh-link.service` and `install-root.sh`.
