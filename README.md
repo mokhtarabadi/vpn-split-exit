@@ -57,6 +57,6 @@ Docker ────┘                                          ├─► via-wa
 
 ## Verification & Safety
 
-- `bash mihomo/probe-mihomo.sh` — verifies `mihomo0` + IPv6 + rule 9000, retired kernel/`usque` units, `via-warp` `Masque` outbound, Proton US + WARP v4/v6 exits, AI/Google/Spotify chains, real UDP/123 SNTP round-trips via both exits + fail-closed Mihomo journal check, `cloudflared` readiness, `ts-sni-relay` allow/drop/non-TLS EOF, container transit, and external `:22`/`:443` reachability.
+- `bash mihomo/probe-mihomo.sh` — verifies `mihomo0` + IPv6 + rule 9000, retired kernel/`usque` units, `via-warp` `Masque` outbound, real-IP `redir-host` DNS (v4+v6, no `fake-ip`), Proton US + WARP v4/v6 exits, AI/Google/Spotify chains, real UDP/123 SNTP round-trips via both exits + fail-closed Mihomo journal check, `cloudflared` readiness, `ts-sni-relay` allow/drop/non-TLS EOF, container transit, and external `:22`/`:443` reachability.
 - `/etc/wireguard/proton.conf`, `/etc/usque/config.json`, `/etc/cloudflared/token`, and `/etc/mihomo/config.yaml` are never committed or read by agents.
 - Rollback: `sudo systemctl disable --now mihomo.service` returns the host to raw direct egress.

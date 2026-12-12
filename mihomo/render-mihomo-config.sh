@@ -165,7 +165,6 @@ allow-lan: false
 external-controller: 127.0.0.1:9090
 profile:
   store-selected: true
-  store-fake-ip: true
 
 tun:
   enable: true
@@ -208,24 +207,17 @@ sniffer:
 dns:
   enable: true
   ipv6: true
-  enhanced-mode: fake-ip
-  fake-ip-range: 198.18.0.1/16
-  fake-ip-range6: fdfe:dcba:9876::1/64
-  fake-ip-filter-mode: blacklist
-  fake-ip-filter:
-    - '*.lan'
-    - '*.local'
-    - '*.ts.net'
-    - 'localhost'
-  default-nameserver: [1.1.1.1, 8.8.8.8]
+  cache-algorithm: arc
+  enhanced-mode: redir-host
+  default-nameserver: [1.1.1.1, 1.0.0.1]
   nameserver-policy:
     '+.ts.net': '100.100.100.100'
   nameserver:
     - https://1.1.1.1/dns-query
-    - https://8.8.8.8/dns-query
-  direct-nameserver: [1.1.1.1]
+    - https://1.0.0.1/dns-query
+  direct-nameserver: [1.1.1.1, 1.0.0.1]
   direct-nameserver-follow-policy: false
-  proxy-server-nameserver: [1.1.1.1]
+  proxy-server-nameserver: [1.1.1.1, 1.0.0.1]
 
 proxies:
   - name: via-proton

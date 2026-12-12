@@ -29,6 +29,8 @@ keeps protecting non-captured traffic (e.g. Docker) during transition.
 
 ## ADR-002 (2026-12-11): IPv6 flag set is mandatory on this host
 
+> Note: `dns.fake-ip-range6` retired by ADR-011 (`redir-host` mode); `ipv6: true`, `tun.inet6-address`, `dns.ipv6: true`, and `SKIP_SYSTEM_IPV6_CHECK=1` remain mandatory.
+
 **Status:** Accepted.
 
 **Context:** `ens3` has no global IPv6 (verified: link-local only). Mihomo
@@ -240,3 +242,16 @@ ships a release containing the fix, then pin that release instead.
 - `tun.exclude-uid` retains `cloudflared` only; `via-warp` binds `interface-name: ens3` for endpoint loop avoidance.
 
 **Consequences:** Single-process Mihomo owns both Proton WireGuard and Cloudflare WARP MASQUE with zero SOCKS5 UDP ASSOCIATE warnings and no external Go build supply-chain dependency. Rollback is reverting to the prior commit and re-running `install-service.sh`.
+
+## ADR-011 (2026-12-12): Switch server DNS from fake-ip to redir-host over Cloudflare DoH
+
+**Status:** Accepted (Variant A).
+
+**Context:** In `fake-ip` mode, Mihomo's DNS hijack returned `198.18.0.0/16` and `fdfe:dcba:9876::/64` ULA addresses to host processes and host-networked Docker containers (`blowsh-singleton`). `blowsh` validates resolved IPs before connecting and rejected `fdfe:dcba:9876::f` with `SSRF guard: resolves to private address`.
+
+**Decision:**
+- Switch `dns.enhanced-mode` from `fake-ip` to `redir-host` with `cache-algorithm: arc`, `default-nameserver: [1.1.1.1, 1.0.0.1]`, `nameserver: [https://1.1.1.1/dns-query, https://1.0.0.1/dns-query]`, `direct-nameserver: [1.1.1.1, 1.0.0.1]`, `proxy-server-nameserver: [1.1.1.1, 1.0.0.1]`, and `nameserver-policy: {'+.ts.net': '100.100.100.100'}` (Variant A: direct Cloudflare DoH rather than `#via-warp` to avoid extra tunnel hop and `respect-rules` coupling).
+- Remove `profile.store-fake-ip` and all `fake-ip-*` keys; keep `tun.inet6-address`, `dns.ipv6: true`, `SKIP_SYSTEM_IPV6_CHECK=1`, and `sniffer` (`force-dns-mapping: true` + `override-destination: true`) so domain routing on shared CDN IPs remains intact.
+- Add real-IP DNS assertions (`ipleak.net` public IPv4 + global IPv6) to `mihomo/probe-mihomo.sh`.
+
+**Consequences:** Host tools and `blowsh` receive real public DNS answers (`0.025–0.070s` DoH) without triggering SSRF guards, while domain/SNI routing continues via `sniffer` + `force-dns-mapping`. Rollback: revert `mihomo/render-mihomo-config.sh` and re-run `sudo bash mihomo/install-service.sh`.

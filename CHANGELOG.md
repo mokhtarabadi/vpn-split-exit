@@ -38,6 +38,7 @@
 - Task 06 (native Mihomo WARP cutover): `via-warp` switched from `usque-warp-socks` SOCKS5 adapter to Mihomo's native `type: masque` outbound (`mihomo/render-mihomo-config.sh` parses `/etc/usque/config.json`, `ADR-010`), eliminating SOCKS5 UDP ASSOCIATE warnings and the PR #107 Go build chain.
 - Task 06 (`ts-relay/clients/mihomo-tailscale.yaml`): collapsed `192.200.0.101/32..109/32` into `192.200.0.0/24` and routed `+.tailscale.com` DNS to direct Iranian UDP servers to prevent `ts://tailscale` bootstrap deadlocks (`ADR-003`).
 - Task 06 docs sync: updated `mihomo/`, `ts-relay/`, `README.md`, and `AGENTS.md` to match the single-process Mihomo + unprivileged `ts-sni-relay` topology.
+- Task 07 (`mihomo/` DNS): switched server DNS from `fake-ip` to `redir-host` with Cloudflare DoH (`1.1.1.1`/`1.0.0.1`) and `cache-algorithm: arc` (`ADR-011`), unblocking SSRF-guarded tools like `blowsh`; added real public IPv4/IPv6 DNS assertions to `mihomo/probe-mihomo.sh`.
 
 ### Removed
 

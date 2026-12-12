@@ -6,8 +6,8 @@
 
 Domain/SNI-based routing as the only routing brain. Kernel IP routing cannot
 express "AI services behind Cloudflare → Proton" without swallowing whole
-CDN ranges. Mihomo TUN intercepts host traffic, matches domains (fake-ip
-DNS + TLS/QUIC sniffing), and exits through:
+CDN ranges. Mihomo TUN intercepts host traffic, matches domains (redir-host
+real-IP DNS over Cloudflare DoH + TLS/QUIC/HTTP sniffing), and exits through:
 
 - `via-proton` — native userspace WireGuard to Proton (US), keys from
   `/etc/wireguard/proton.conf` at render time.
@@ -38,12 +38,12 @@ Dry-runs are always masked.
 
 Host physical interface has no global IPv6; tunnels provide it. Mihomo
 disables the TUN v6 address at startup when no other interface has v6, so
-the complete flag set is mandatory (see DECISIONS ADR-002):
+the complete flag set is mandatory (see DECISIONS ADR-002 and ADR-011):
 
 - top-level `ipv6: true`
 - `tun.inet6-address: [fdfe:dcba:9876::1/126]`
 - unit env `SKIP_SYSTEM_IPV6_CHECK=1`
-- `dns.ipv6: true` + `dns.fake-ip-range6: fdfe:dcba:9876::1/64`
+- `dns.ipv6: true` (`enhanced-mode: redir-host`)
 
 ## Files
 

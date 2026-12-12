@@ -34,6 +34,22 @@ echo "== Native Mihomo WARP (type: masque) =="
 _warp_type="$(curl -fsS -m 5 http://127.0.0.1:9090/proxies/via-warp 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin).get("type",""))' 2>/dev/null || true)"
 if [ "$_warp_type" = "Masque" ]; then pass "via-warp outbound type=Masque"; else fail "via-warp outbound type='${_warp_type:-missing}', expected Masque"; fi
 
+echo "== Real-IP DNS (redir-host, no fake-ip) =="
+# Verify Mihomo returns real public IPv4/IPv6 answers (never fake-ip or private/ULA
+# ranges that trigger SSRF guards in host tools such as blowsh). See ADR-011.
+_dns4="$(dig +short +time=5 @1.1.1.1 ipleak.net A 2>/dev/null | grep -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' | head -1 || true)"
+if [ -n "$_dns4" ] && ! printf '%s\n' "$_dns4" | grep -qE '^(10\.|127\.|172\.(1[6-9]|2[0-9]|3[01])\.|192\.168\.|198\.18\.|100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.)'; then
+  pass "real IPv4 DNS via redir-host (ipleak.net -> $_dns4)"
+else
+  fail "expected real public IPv4 for ipleak.net, got '${_dns4:-empty}'"
+fi
+_dns6="$(dig +short +time=5 @1.1.1.1 ipleak.net AAAA 2>/dev/null | grep ':' | head -1 || true)"
+if [ -n "$_dns6" ] && ! printf '%s\n' "$_dns6" | grep -qiE '^(fc|fd|fe80:|::1$)'; then
+  pass "real IPv6 DNS via redir-host (ipleak.net -> $_dns6)"
+else
+  fail "expected real global IPv6 for ipleak.net, got '${_dns6:-empty}'"
+fi
+
 echo "== Egress: default must be WARP/FR via Mihomo MATCH =="
 TRACE="$(curl -sk -m 15 https://www.cloudflare.com/cdn-cgi/trace 2>/dev/null || true)"
 printf '%s\n' "$TRACE" | grep -q '^warp=on' && pass "default egress warp=on" || fail "default egress not WARP"
