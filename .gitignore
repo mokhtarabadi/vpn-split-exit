@@ -13,6 +13,7 @@ key.pem
 *.zip
 staging/usque
 staging/*.zip
+staging/*.gz
 
 # Runtime / secret state (tailscale, mihomo cache, python).
 *.state
@@ -32,6 +33,7 @@ ts-relay/clients/ruleset/*.txt
 .opencode/goal-evidence.json
 .opencode/goal-gc.log
 .opencode/STOP_GOAL
+.opencode/
 STOP_GOAL
 
 # Brain session transcripts.

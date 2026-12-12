@@ -5,14 +5,14 @@
 
 ## Project
 
-Headless-Linux split-exit: Proton WireGuard (Google-only split) + usque WARP nativetun (rest) + Tailscale exit node.
-Slices: `proton/` (WireGuard split tunnel), `usque/` (WARP hooks + units), `staging/` (third-party binary + checksums, upstream README kept as-is).
+Headless-Linux exit node: a single Mihomo process routes by domain — AI services, Google and Spotify exit via a Proton WireGuard outbound (US), everything else via Cloudflare WARP; the host is a Tailscale exit node so peers inherit the split. Full IPv4 + IPv6.
+Slices: `mihomo/` (routing layer: TUN, WireGuard outbounds, rules), `ts-relay/` (SNI relay on :443), `staging/` (third-party binaries + checksums).
 
 ## Core File Locations
 
 - `AGENTS.md` (this file), `docs/conventions.md`
 - Kanban: `tasks/backlog`, `tasks/in-progress`, `tasks/qa`, `tasks/completed`, `tasks/archive`
-- Slice docs: `proton/README.md` + `proton/DECISIONS.md`, `usque/README.md` + `usque/DECISIONS.md`, `staging/DECISIONS.md`
+- Slice docs: `mihomo/README.md` + `mihomo/DECISIONS.md`, `ts-relay/README.md` + `ts-relay/DECISIONS.md`, `staging/DECISIONS.md`
 - `DESIGN.md`, `docs/architecture.md`, `docs/data_model.md`: absent, skipped.
 
 ## Task Management & OpenCode Rules
@@ -21,7 +21,7 @@ Slices: `proton/` (WireGuard split tunnel), `usque/` (WARP hooks + units), `stag
 - Before creating tasks, load `kanban-lifecycle` skill. Before implementation, load every matching stack skill (this repo: shell/DSP discipline only; no app-stack skill matched — recorded in Verification Evidence).
 - Complex bugs/deadlocks/silent failures: load `debug-instrumentation`, do not guess.
 - Memory: at task start call `search_memory`/`list_namespaces` for hidden quirks.
-- Sibling inspection: before editing code in `proton/`, `usque/`, `staging/`, read that slice's `README.md` + `DECISIONS.md`; update them when contracts or decisions change.
+- Sibling inspection: before editing code in `mihomo/`, `ts-relay/`, `staging/`, read that slice's `README.md` + `DECISIONS.md`; update them when contracts or decisions change.
 - No-Manual-DTO: no shared-schema contract exists here; write concrete shell directly, do not invent a shared package.
 - Edit discipline: native `edit`/`write` tools only. Never use python/shell/heredoc/`sed -i` to create or modify files. Shell stays read-only for file content (grep, cat, diff, ls, git status). Non-unique anchor fails loudly.
 - Shell non-interactive only: `set -euo pipefail` on every script, non-interactive flags, no editors/pagers/interactive modes. Never pipe passwords to `sudo -S`.
@@ -62,4 +62,4 @@ Treat every task as contextually independent; flush working assumptions between 
 | project-memory | Start of every task | Load hidden quirks, save durable rules only |
 | governance | AGENTS.md audit or slice-docs scaffolding | Audit/patch governance, never product code |
 
-No app-stack skill matched (shell/WireGuard/systemd only) — closest discipline is DSP in conventions; recorded as skip with reason.
+No app-stack skill matched (shell/WireGuard/systemd/Mihomo only) — closest discipline is DSP in conventions; recorded as skip with reason.

@@ -4,6 +4,15 @@
 
 ### Added
 
+- `mihomo/` slice (full-switch): Mihomo owns routing via `mihomo0` TUN (rule 9000/table 2022) with native WireGuard outbound `via-proton` (from `proton.conf`), `via-warp` over loopback SOCKS5 (`usque` MASQUE adapter, ADR-007/009), plus `direct` outbounds `via-physical` (ens3) and `via-tailscale` (tailscale0).
+- `mihomo/render-mihomo-config.sh`: renders `/etc/mihomo/config.yaml` (600) from env-supplied secret files with dummy fallbacks; masked `DRY_RUN`; auto-detects ens3 subnet and Docker bridge networks; self-diagnosing `mihomo -t` failure output.
+- `mihomo/provision-warp.sh`: pinned `wgcf` v2.3.1 (sha256 verified), registers WARP, derives `Reserved` bytes (profile field or `device_id` first three bytes), writes `/etc/mihomo/warp-profile.conf` (600). Created then deleted as leftover per ADR-007 + ADR-008.
+- `mihomo/install-service.sh`: pinned mihomo v1.19.34 (checksum), render under sudo, `-t` validation, unit install, restarts if already running.
+- `mihomo/mihomo.service`: `SKIP_SYSTEM_IPV6_CHECK=1`, `ExecStartPre` config test, no kernel-tunnel `After/Wants`.
+- `mihomo/probe-mihomo.sh`: full verification matrix (TUN + v6 address, rule 9000, default WARP trace, AI/Google/Spotify `via-proton` chains, IPv6, listeners, Tailscale, Docker).
+- `mihomo/install-service.sh` builds the WARP adapter from pinned usque PR #107 (UDP ASSOCIATE fix for upstream issue #105; release binary remains as fallback, ADR-009).
+- Full IPv6: top-level `ipv6`, `tun.inet6-address`, `dns.ipv6`, `fake-ip-range6`, WireGuard `ipv6` fields, `SKIP_SYSTEM_IPV6_CHECK=1`.
+- Inbound reply pins: `SRC-PORT` rules for `22` and `443`, with `100.64.0.0/10` kept above the 443 rule so Tailscale-peer replies exit `tailscale0`.
 - Governance baseline: `AGENTS.md`, `docs/conventions.md`, project `opencode.json` (ZAC deny set), root `README.md`, slice `README`/`DECISIONS` pointers.
 - Safe-public-repo prep: `.gitignore` covering `proton/proton.conf`, secrets, binaries, zips, runtime state; `proton/proton.conf.example` redacted template.
 - SSH reply-path fix: `usque/ssh-link.sh` + `usque/usque-ssh-link.service` (sport-22 mark `0x2` → table 101 via physical gateway; covers new/roaming peer IPs that on-connect peer pins miss; ADR-003).
@@ -11,11 +20,22 @@
 - ts-relay docs: `SETUP.md` notes `SKIP_SYSTEM_IPV6_CHECK=1` for clients on v6-less LANs (forces TUN v6 + AAAA via the v6-capable exit node).
 - ts-relay docs: `SETUP.md` names the bindhosts module for phone hosts entries (custom rules only, force-reset recovery).
 - Governance audit: `.gitignore` covers `.opencode/goal-gc.log`; `docs/conventions.md` gains Task-Number Reference Discipline.
+- `staging/checksums.txt`: pinned entry for mihomo v1.19.34.
+
+- Live cutover (2026-12-12): `via-warp` switched to a loopback SOCKS5 adapter (`usque socks`, MASQUE/443) run as system user `usque`; `tun.exclude-uid` excludes that UID, `/etc/usque` 750 and `config.json` 640 root:usque, `mihomo.service` ordered after the adapter (ADR-007).
+- `mihomo/install-service.sh` skips the binary download when the pinned version is already installed (a live TUN captured the download otherwise) and starts the WARP adapter.
+- `mihomo/probe-mihomo.sh`: per-domain exit proof via Cloudflare trace on the AI hosts (asserts a US exit), adapter liveness check, corrected TUN IPv6 check.
 
 ### Changed
 
+- Architecture: kernel WireGuard tunnels retired on the host (raw direct pre-step); one Mihomo userspace process now performs all routing, including Tailscale exit-node transit.
+- Container traffic captured by Mihomo (`tun.include-interface: [lo, <bridges>]`, `auto-redirect: false`, stack stays `mips`); `cloudflared` runs as a dedicated system user excluded from the TUN (ADR-008).
+- `mihomo/DECISIONS.md` ADR-005 (full switch, secret assignment) and ADR-006 (transit capture, Docker bridge exclusion, WireGuard endpoint binding).
+- `README.md` rewritten for Mihomo-as-decision-maker with the `usque` MASQUE adapter; `AGENTS.md` slice list updated to add `mihomo/` and remove retired `proton/` and `usque/` slices.
 - Audit & harden (Task 04): fixed `default via` parsing in `usque/usque-up.sh`, installed `ssh-link.sh` + `usque-ssh-link.service` via `usque/install-root.sh` using `/etc/usque/ssh-link.sh`, enforced `set -euo pipefail` across all `*.sh`, consolidated `probe-split.sh` checks, removed duplicate `ts-relay-net.sh` call in `ts-relay/install.sh`, and synced `usque/README.md` + `usque/DECISIONS.md` (ADR-004).
 
 ### Removed
 
+- Host-side legacy: `wg-quick@proton` drop-in and unit enablement, `usque-nativetun`, `usque-ssh-link`, `/usr/local/bin/usque`, `ssh-link.sh`, `ts-relay-net.sh`, `/etc/usque` hook scripts, custom fwmark rules `0x1`→100 and `0x2`→101, tables 100/101. Secrets (`proton.conf`, usque `config.json`) retained.
+- Repository legacy: `proton/` and `usque/` slices and `mihomo/provision-warp.sh` deleted; host `warp-profile.conf`, `wgcf` binary and `/root/wgcf-provision` removed (WARP WireGuard path proven unreachable, ADR-007/008).
 - Obsolete one-off/redundant scripts: `usque/finish-root.sh`, `usque/run-as-root.sh`, and `usque/smoke-root.sh` (checks merged into `usque/probe-split.sh`).
