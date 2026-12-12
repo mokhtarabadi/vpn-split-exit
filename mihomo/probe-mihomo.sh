@@ -59,7 +59,7 @@ chain_assert() {
   # Holds a request open, then reads the live connection's chain from the
   # controller API. This is real routing proof, not reachability.
   local label="$1" url="$2" want="$3"
-  curl -sk -m 20 --limit-rate 2k -o /dev/null "$url" >/dev/null 2>&1 &
+  curl -skL -m 20 --limit-rate 2k -o /dev/null "$url" >/dev/null 2>&1 &
   local pid=$!
   local _try=0
   while [ "$_try" -lt 5 ]; do
@@ -123,6 +123,31 @@ exit_proof "api.openai.com" "https://api.openai.com/cdn-cgi/trace" "US"
 chain_assert "open.spotify.com" "https://open.spotify.com/" "via-proton"
 chain_assert "gemini.google.com" "https://gemini.google.com/" "via-proton"
 chain_assert "speed.cloudflare.com" "https://speed.cloudflare.com/__down?bytes=4000000" "via-warp"
+
+echo "== Free-US provider exit (porn category, ADR-012) =="
+if [ "${FREE_US_ENABLED:-1}" = "1" ]; then
+  # Chain proof first: it exercises the lazy url-test group, which only
+  # materializes its provider node list after first use since a restart.
+  chain_assert "pornhub.com" "https://www.pornhub.com/" "via-free-us"
+  # The provider node list materializes asynchronously during the first
+  # health-check round after the group is exercised; poll a bounded budget.
+  _free_us_state=""
+  for _try in $(seq 1 30); do
+    _free_us_state="$(curl -fsS -m 5 http://127.0.0.1:9090/proxies/via-free-us 2>/dev/null | python3 -c 'import json,sys; d=json.load(sys.stdin); t=d.get("type",""); n=len(d.get("all") or []); print(f"{t}:{n}")' 2>/dev/null || true)"
+    case "$_free_us_state" in URLTest:[1-9]*) break ;; esac
+    sleep 2
+  done
+  case "$_free_us_state" in
+    URLTest:[1-9]*) pass "via-free-us group active ($_free_us_state nodes)" ;;
+    *) fail "via-free-us group missing or empty (state='${_free_us_state:-missing}', expected URLTest:>0)" ;;
+  esac
+else
+  if curl -fsS -m 5 http://127.0.0.1:9090/proxies/via-free-us >/dev/null 2>&1; then
+    fail "FREE_US_ENABLED=0 but via-free-us group still present in live config"
+  else
+    pass "FREE_US_ENABLED=0: via-free-us group absent as expected"
+  fi
+fi
 
 echo "== IPv6 =="
 curl -6 -sk -m 15 https://www.cloudflare.com/cdn-cgi/trace 2>/dev/null | grep -q '^warp=on' && pass "IPv6 default egress warp=on" || fail "IPv6 default egress broken"

@@ -36,7 +36,7 @@ echo "Installed /usr/local/bin/mihomo ($VERSION)"
 fi
 /usr/local/bin/mihomo -v 2>/dev/null | head -1 || true
 
-install -d -m 0700 /etc/mihomo /etc/mihomo/rules
+install -d -m 0700 /etc/mihomo /etc/mihomo/rules /etc/mihomo/providers
 
 # WARP egress uses Mihomo's native type: masque outbound (ADR-010) reading
 # root-owned /etc/usque/config.json; no separate usque-warp-socks daemon.

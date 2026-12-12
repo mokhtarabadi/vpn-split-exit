@@ -87,6 +87,31 @@ proxies:
   - {name: via-physical, type: direct, interface-name: ens3}
   - {name: via-tailscale, type: direct, interface-name: tailscale0}
 
+proxy-providers:
+  free-us:
+    type: http
+    path: ./providers/free-us.yaml
+    url: https://raw.githubusercontent.com/Au1rxx/free-vpn-subscriptions/main/output/by-country/clash-US.yaml
+    interval: 86400
+    proxy: DIRECT
+    override:
+      skip-cert-verify: false
+    health-check:
+      enable: true
+      url: https://www.gstatic.com/generate_204
+      interval: 300
+      timeout: 5000
+      lazy: true
+
+proxy-groups:
+  - name: via-free-us
+    type: url-test
+    use: [free-us]
+    url: https://www.gstatic.com/generate_204
+    interval: 300
+    tolerance: 50
+    lazy: true
+
 rule-providers:
   openai:
     type: http
@@ -120,6 +145,14 @@ rule-providers:
     proxy: DIRECT
     path: ./rules/spotify.mrs
     url: https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/spotify.mrs
+  category-porn:
+    type: http
+    behavior: domain
+    format: mrs
+    interval: 86400
+    proxy: DIRECT
+    path: ./rules/category-porn.mrs
+    url: https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/category-porn.mrs
 
 rules:
   - SRC-PORT,22,via-physical
@@ -142,4 +175,7 @@ rules:
   - RULE-SET,google,via-proton
   - RULE-SET,spotify,via-proton
   - GEOIP,google,via-proton,no-resolve
+  - RULE-SET,category-porn,via-free-us
+  - DOMAIN-KEYWORD,torrent,via-free-us
+  - DST-PORT,6881-6889,via-free-us
   - MATCH,via-warp

@@ -255,3 +255,17 @@ ships a release containing the fix, then pin that release instead.
 - Add real-IP DNS assertions (`ipleak.net` public IPv4 + global IPv6) to `mihomo/probe-mihomo.sh`.
 
 **Consequences:** Host tools and `blowsh` receive real public DNS answers (`0.025–0.070s` DoH) without triggering SSRF guards, while domain/SNI routing continues via `sniffer` + `force-dns-mapping`. Rollback: revert `mihomo/render-mihomo-config.sh` and re-run `sudo bash mihomo/install-service.sh`.
+
+## ADR-012 (2026-12-12): Optional free-US provider exit for porn category and BitTorrent signals
+
+**Status:** Accepted (Manager-approved plan).
+
+**Context:** The Manager requested a third exit fed by a public free-VPN subscription (`Au1rxx/free-vpn-subscriptions`, `clash-US.yaml`): the file serves a top-level `proxies:` list mixing VLESS/Reality, Shadowsocks, VMess and Hysteria2 nodes (duplicates present; some Hysteria2 nodes carry `skip-cert-verify: true`, which would expose routed traffic to MITM by that operator). Mihomo has no BitTorrent DPI: peer traffic uses encrypted uTP on randomized ports, so only tracker/announce domains and the classic 6881-6889 listen range are rule-matchable signals. Upstream guidance (Mihomo issue #1298) notes a url-test group fed by `use:` sticks to the first node unless the provider health-check is enabled.
+
+**Decision:**
+- `render-mihomo-config.sh` emits a `free-us` proxy-provider (`type: http`, fetched via `DIRECT` like the existing rule-providers, interval 86400, cache `./providers/free-us.yaml`) with provider health-check enabled (`generate_204`, interval 300, timeout 5000, lazy true).
+- A `via-free-us` proxy-group (`type: url-test`, `use: [free-us]`, interval 300, tolerance 50, lazy true) fronts it using all nodes from `free-us` without `filter` or `exclude-filter` (Manager O2 decision, superseding the earlier name-filter approach), relying on `override.skip-cert-verify: false` and provider `health-check` (`generate_204`, interval 300, timeout 5000, lazy true) to enforce TLS certificate verification and prune dead or bad-cert nodes automatically.
+- A `category-porn` rule-provider (`.mrs`, domain behavior, MetaCubeX/meta-rules-dat — same source/format as `openai`/`anthropic`/`google`/`spotify`) plus `RULE-SET,category-porn,via-free-us`, `DOMAIN-KEYWORD,torrent,via-free-us` and `DST-PORT,6881-6889,via-free-us` sit before `MATCH,via-warp`.
+- `FREE_US_ENABLED` (default `1`) and `FREE_US_URL` env gates in the renderer; `config.example.yaml` mirrors the enabled shape; `probe-mihomo.sh` asserts a `category-porn` domain chains via `via-free-us`.
+
+**Consequences:** Porn-category and torrent-signal traffic egresses via rotating third-party free US nodes; those operators see destination domains/IPs/timing for routed flows (TLS content stays protected on the filtered node types). The subscription URL tracks a mutable `main` branch, so the node set is a daily-refreshed supply-chain input. BitTorrent peer traffic beyond tracker announces and the classic port range still falls through to `MATCH,via-warp`; reliable coverage needs a dedicated Docker subnet for the torrent client plus an `SRC-IP-CIDR` rule (future work, not this ADR). Rollback: re-render with `FREE_US_ENABLED=0` or revert the renderer change.

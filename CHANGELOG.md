@@ -27,6 +27,7 @@
 - `mihomo/probe-mihomo.sh`: per-domain exit proof via Cloudflare trace on the AI hosts (asserts a US exit), adapter liveness check, corrected TUN IPv6 check.
 - Task 06 (`ts-relay/` hardening): dual-stack unprivileged `ts-sni-relay.py` (`ts-relay` user, `CAP_NET_BIND_SERVICE`, strict RFC `*.tailscale.com` regex, `MAX_CONNS=256`, idle/handshake timeouts, live DNS permitting Mihomo fake-IP ranges).
 - Task 06 (`mihomo/probe-mihomo.sh`): expanded verification matrix with word-boundary `exclude-uid`, `via-warp` `Masque` type check, non-port-53 UDP/123 SNTP round-trip probes over `via-warp` and `via-proton` + fail-closed journal check, `cloudflared` readiness check, and `ts-sni-relay` allow/drop/non-TLS EOF checks.
+- Task 08 (`mihomo/` free-US exit, ADR-012): optional `free-us` proxy-provider + `via-free-us` url-test group (all subscription nodes with override.skip-cert-verify: false and provider health-check) carrying the `category-porn` RULE-SET and BitTorrent signals (`DOMAIN-KEYWORD,torrent`, `DST-PORT,6881-6889`) before `MATCH`; gated by `FREE_US_ENABLED` (default on) / `FREE_US_URL` in the renderer, mirrored in `config.example.yaml`, asserted in `probe-mihomo.sh`.
 
 ### Changed
 
