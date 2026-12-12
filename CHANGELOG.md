@@ -25,6 +25,8 @@
 - Live cutover (2026-12-12): `via-warp` switched to a loopback SOCKS5 adapter (`usque socks`, MASQUE/443) run as system user `usque`; `tun.exclude-uid` excludes that UID, `/etc/usque` 750 and `config.json` 640 root:usque, `mihomo.service` ordered after the adapter (ADR-007).
 - `mihomo/install-service.sh` skips the binary download when the pinned version is already installed (a live TUN captured the download otherwise) and starts the WARP adapter.
 - `mihomo/probe-mihomo.sh`: per-domain exit proof via Cloudflare trace on the AI hosts (asserts a US exit), adapter liveness check, corrected TUN IPv6 check.
+- Task 06 (`ts-relay/` hardening): dual-stack unprivileged `ts-sni-relay.py` (`ts-relay` user, `CAP_NET_BIND_SERVICE`, strict RFC `*.tailscale.com` regex, `MAX_CONNS=256`, idle/handshake timeouts, live DNS permitting Mihomo fake-IP ranges).
+- Task 06 (`mihomo/probe-mihomo.sh`): expanded verification matrix with word-boundary `exclude-uid`, `via-warp` `Masque` type check, non-port-53 UDP/123 SNTP round-trip probes over `via-warp` and `via-proton` + fail-closed journal check, `cloudflared` readiness check, and `ts-sni-relay` allow/drop/non-TLS EOF checks.
 
 ### Changed
 
@@ -33,9 +35,14 @@
 - `mihomo/DECISIONS.md` ADR-005 (full switch, secret assignment) and ADR-006 (transit capture, Docker bridge exclusion, WireGuard endpoint binding).
 - `README.md` rewritten for Mihomo-as-decision-maker with the `usque` MASQUE adapter; `AGENTS.md` slice list updated to add `mihomo/` and remove retired `proton/` and `usque/` slices.
 - Audit & harden (Task 04): fixed `default via` parsing in `usque/usque-up.sh`, installed `ssh-link.sh` + `usque-ssh-link.service` via `usque/install-root.sh` using `/etc/usque/ssh-link.sh`, enforced `set -euo pipefail` across all `*.sh`, consolidated `probe-split.sh` checks, removed duplicate `ts-relay-net.sh` call in `ts-relay/install.sh`, and synced `usque/README.md` + `usque/DECISIONS.md` (ADR-004).
+- Task 06 (native Mihomo WARP cutover): `via-warp` switched from `usque-warp-socks` SOCKS5 adapter to Mihomo's native `type: masque` outbound (`mihomo/render-mihomo-config.sh` parses `/etc/usque/config.json`, `ADR-010`), eliminating SOCKS5 UDP ASSOCIATE warnings and the PR #107 Go build chain.
+- Task 06 (`ts-relay/clients/mihomo-tailscale.yaml`): collapsed `192.200.0.101/32..109/32` into `192.200.0.0/24` and routed `+.tailscale.com` DNS to direct Iranian UDP servers to prevent `ts://tailscale` bootstrap deadlocks (`ADR-003`).
+- Task 06 docs sync: updated `mihomo/`, `ts-relay/`, `README.md`, and `AGENTS.md` to match the single-process Mihomo + unprivileged `ts-sni-relay` topology.
 
 ### Removed
 
 - Host-side legacy: `wg-quick@proton` drop-in and unit enablement, `usque-nativetun`, `usque-ssh-link`, `/usr/local/bin/usque`, `ssh-link.sh`, `ts-relay-net.sh`, `/etc/usque` hook scripts, custom fwmark rules `0x1`→100 and `0x2`→101, tables 100/101. Secrets (`proton.conf`, usque `config.json`) retained.
 - Repository legacy: `proton/` and `usque/` slices and `mihomo/provision-warp.sh` deleted; host `warp-profile.conf`, `wgcf` binary and `/root/wgcf-provision` removed (WARP WireGuard path proven unreachable, ADR-007/008).
 - Obsolete one-off/redundant scripts: `usque/finish-root.sh`, `usque/run-as-root.sh`, and `usque/smoke-root.sh` (checks merged into `usque/probe-split.sh`).
+- Task 06 (`usque-warp-socks` retirement): retired `mihomo/usque-warp-socks.service`, `/etc/systemd/system/usque-warp-socks.service`, `/usr/local/bin/usque`, and `/usr/local/bin/.usque-pr-sha` in favor of native Mihomo `type: masque`.
+- Task 06 (legacy Xray & `.gitignore` cleanup): deleted `ts-relay/server/config.json`, `ts-relay/server/xray.service`, `ts-relay/clients/mihomo-client.yaml`, `ts-relay/ts-relay-net.sh`, and dead `proton/*` `.gitignore` lines.

@@ -1,16 +1,22 @@
 [Unit]
-Description=TLS SNI relay for *.tailscale.com (bypass IP block on control-plane/DERP)
+Description=TLS SNI relay for *.tailscale.com (control-plane/DERP passthrough)
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=simple
-User=root
-# Re-ensure firewall + reply-path routing on every start (reboot-safe, idempotent).
-ExecStartPre=/usr/local/bin/ts-relay-net.sh
+User=ts-relay
+Group=ts-relay
 ExecStart=/usr/bin/python3 /usr/local/bin/ts-sni-relay.py 443
 Restart=always
 RestartSec=3
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+LimitNOFILE=65536
 StandardOutput=journal
 StandardError=journal
 

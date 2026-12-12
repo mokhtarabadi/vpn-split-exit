@@ -1,8 +1,4 @@
 # Secrets — never commit real keys or configs (placeholders only in repo).
-proton/proton.conf
-proton/*.bak
-proton/*.conf.bak
-proton/*.key
 *.key
 key.pem
 *.local.yaml

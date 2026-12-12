@@ -225,3 +225,18 @@ default-path UDP to the US exit.
 Python ASSOCIATE client via the production adapter, plus Mihomo path).
 Supply chain now includes an unmerged upstream PR — revisit when usque
 ships a release containing the fix, then pin that release instead.
+
+## ADR-010 (2026-12-12): Native Mihomo type: masque replaces usque SOCKS5 adapter
+
+> Note: supersedes ADR-007 and ADR-009 (retires `usque-warp-socks.service` and PR #107 Go build).
+
+**Status:** Accepted (empirical Phase 1 Branch A).
+
+**Context:** Live host audit showed `usque-warp-socks.service` logging repeated `udp address 127.0.0.1:PORT is not associated with tcp` warnings and occasional `write: broken pipe` errors, while requiring an out-of-tree Go build from PR #107. Phase 1 empirical testing on installed `mihomo v1.19.34` (`adapter/outbound/masque.go`) proved Mihomo natively supports `type: masque` outbounds (ECDSA base64 DER `private-key` and `public-key`, `ip`, `ipv6`, `mtu: 1280`, `udp: true`, `ip-version: dual`, `interface-name: ens3`). Isolated `/tmp` testing passed IPv4 (`warp=on`), IPv6 (`2a09:bac1:...`), and UDP DNS (`1.1.1.1:53`).
+
+**Decision:**
+- `mihomo/render-mihomo-config.sh` parses `/etc/usque/config.json` (stripping PEM headers from `endpoint_pub_key` and `private_key`) and emits `via-warp` as `type: masque` directly inside Mihomo.
+- `mihomo/install-service.sh` and `mihomo/mihomo.service` drop the `usque-warp-socks` dependency and Go PR #107 build chain, retiring `usque-warp-socks.service` and `/usr/local/bin/usque` after `mihomo -t` passes.
+- `tun.exclude-uid` retains `cloudflared` only; `via-warp` binds `interface-name: ens3` for endpoint loop avoidance.
+
+**Consequences:** Single-process Mihomo owns both Proton WireGuard and Cloudflare WARP MASQUE with zero SOCKS5 UDP ASSOCIATE warnings and no external Go build supply-chain dependency. Rollback is reverting to the prior commit and re-running `install-service.sh`.

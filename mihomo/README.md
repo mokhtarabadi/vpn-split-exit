@@ -11,11 +11,10 @@ DNS + TLS/QUIC sniffing), and exits through:
 
 - `via-proton` — native userspace WireGuard to Proton (US), keys from
   `/etc/wireguard/proton.conf` at render time.
-- `via-warp` — SOCKS5 to the local WARP adapter (`127.0.0.1:40000`), because
-  Cloudflare's WARP WireGuard endpoint is unreachable from this host;
-  `usque` carries WARP over MASQUE (443/QUIC) (DECISIONS ADR-007).
+- `via-warp` — native Mihomo `type: masque` outbound (443/QUIC), credentials
+  from `/etc/usque/config.json` at render time (DECISIONS ADR-010).
 
-Mihomo decides every route; the adapter only transports WARP.
+Mihomo decides every route and transports both tunnels in one process.
 
 ## Routing contract
 
@@ -28,12 +27,12 @@ Mihomo decides every route; the adapter only transports WARP.
 | TCP :443 relay replies | Physical `ens3` | `SRC-PORT,443` rule after the `100.64.0.0/10` tailscale rule, so Tailscale-peer 443 replies stay on `tailscale0` |
 | Tailscale CGNAT + `*.ts.net` | `tailscale0` | dedicated outbound; exit-node transit is **captured** by TUN and routed by the same rules (ADR-006) |
 | Docker containers | via Mihomo rules | bridges in `tun.include-interface`: container egress transits TUN (ADR-008); loopback-bound published ports unaffected |
-| Everything else | WARP via SOCKS5 adapter | `MATCH,via-warp` |
+| Everything else | WARP via native MASQUE | `MATCH,via-warp` |
 
-`via-proton` is a native `type: wireguard` userspace outbound; `via-warp` is
-`type: socks5` pointing at the local WARP adapter (ADR-007). Real keys exist
-only in the root-owned `/etc/mihomo/config.yaml` (mode 600) rendered by the
-Manager-run render step. Dry-runs are always masked.
+Both `via-proton` (`type: wireguard`) and `via-warp` (`type: masque`) run
+natively inside Mihomo (ADR-010). Real keys exist only in the root-owned
+`/etc/mihomo/config.yaml` (mode 600) rendered by the Manager-run render step.
+Dry-runs are always masked.
 
 ## IPv6 (full dual-stack required)
 
@@ -50,13 +49,12 @@ the complete flag set is mandatory (see DECISIONS ADR-002):
 
 | File | Role |
 |---|---|
-| `render-mihomo-config.sh` | Generates `/etc/mihomo/config.yaml` from `PROTON_CONF` (dummy fallback is preview-only; real render refuses dummy keys); auto-detects ens3 subnet + Docker bridges + adapter UIDs; `DRY_RUN=1` prints masked config; surfaces `mihomo -t` failure output |
-| `usque-warp-socks.service` | WARP transport adapter: `usque socks` (MASQUE) on `127.0.0.1:40000`, runs as user `usque` (ADR-007) |
+| `render-mihomo-config.sh` | Generates `/etc/mihomo/config.yaml` from `PROTON_CONF` and `USQUE_CONF` (dummy fallback is preview-only; real render refuses dummy keys); auto-detects ens3 subnet + Docker bridges + `cloudflared` UID; `DRY_RUN=1` prints masked config; surfaces `mihomo -t` failure output |
 | `cloudflared-user.conf` | systemd drop-in: runs cloudflared as user `cloudflared` (UID excluded from TUN, ADR-008) |
 | `config.example.yaml` | Generated shape (static example, dummy keys only) |
-| `install-service.sh` | Root install: Mihomo pinned binary (checksum) + usque adapter built from pinned PR #107 commit (release-binary fallback), render, `-t` validate, unit install, **restarts if already running** |
+| `install-service.sh` | Root install: Mihomo pinned binary (checksum), render, `-t` validate, unit install, retires legacy `usque-warp-socks.service`, **restarts if already running** |
 | `mihomo.service` | systemd unit template (installs to `/etc/systemd/system/mihomo.service`) |
-| `probe-mihomo.sh` | Post-enable verification matrix |
+| `probe-mihomo.sh` | Post-enable verification matrix (TUN, Proton, native MASQUE, UDP, `cloudflared`, `ts-sni-relay`) |
 
 ## Operations
 
@@ -67,8 +65,8 @@ DRY_RUN=1 bash mihomo/render-mihomo-config.sh
 # One-shot install + validate + restart (idempotent, self-diagnosing)
 sudo bash mihomo/install-service.sh
 
-# Verify (adapter must be active; it is started by install-service.sh)
-systemctl is-active usque-warp-socks.service mihomo.service
+# Verify
+systemctl is-active mihomo.service
 bash mihomo/probe-mihomo.sh
 
 # Rollback -> raw direct egress
@@ -83,9 +81,9 @@ sudo systemctl disable --now mihomo.service
   at render) with `auto-redirect: false`, so container transit is routed
   into the TUN and handled by the same rules (ADR-008). `tailscale0` is
   captured the same way (ADR-006).
-- `tun.exclude-uid` lists the `usque` adapter and `cloudflared` UIDs, so their own upstream dials (MASQUE, QUIC to the edge) bypass the TUN instead of looping into the default route (ADR-007/008).
-- `via-proton` binds `interface-name: ens3` so endpoint dials bypass the
-  TUN table (loop avoidance, ADR-006).
+- `tun.exclude-uid` lists the `cloudflared` UID, so its upstream QUIC dials to the edge bypass the TUN instead of looping into the default outbound (ADR-008/010).
+- `via-proton` and `via-warp` both bind `interface-name: ens3` so endpoint dials bypass the
+  TUN table (loop avoidance, ADR-006/010).
 - `route-exclude-address` always contains the physical subnet and Docker
   bridge networks — host→container traffic must never enter the TUN.
 - Rule order is priority: physical/Tailscale guards first, AI/Google/

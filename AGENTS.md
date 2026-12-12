@@ -5,7 +5,7 @@
 
 ## Project
 
-Headless-Linux exit node: a single Mihomo process routes by domain — AI services, Google and Spotify exit via a Proton WireGuard outbound (US), everything else via Cloudflare WARP; the host is a Tailscale exit node so peers inherit the split. Full IPv4 + IPv6.
+Headless-Linux exit node: a single Mihomo process routes by domain — AI services, Google and Spotify exit via a Proton WireGuard outbound (US), everything else via Mihomo's native Cloudflare WARP MASQUE outbound (`type: masque`); the host is a Tailscale exit node so peers inherit the split. Full IPv4 + IPv6.
 Slices: `mihomo/` (routing layer: TUN, WireGuard outbounds, rules), `ts-relay/` (SNI relay on :443), `staging/` (third-party binaries + checksums).
 
 ## Core File Locations

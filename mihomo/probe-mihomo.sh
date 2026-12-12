@@ -21,17 +21,18 @@ if ip rule show | grep -q '9000:'; then pass "auto-route rule 9000 present"; els
 echo "== Kernel coexistence (must be absent) =="
 if [ "$(systemctl is-active wg-quick@proton.service 2>/dev/null)" = "active" ]; then fail "wg-quick@proton active: duplicate Proton key (full-switch forbids it)"; else pass "kernel proton unit inactive"; fi
 if [ "$(systemctl is-active usque-nativetun.service 2>/dev/null)" = "active" ]; then fail "usque-nativetun active: duplicate default path"; else pass "kernel usque tunnel unit inactive"; fi
+if [ "$(systemctl is-active usque-warp-socks.service 2>/dev/null)" = "active" ]; then fail "usque-warp-socks active: legacy SOCKS5 adapter should be retired"; else pass "usque-warp-socks retired/inactive"; fi
 for f in /etc/usque /etc/usque/config.json; do
   mode="$(stat -c '%a %U:%G' "$f" 2>/dev/null || sudo -n stat -c '%a %U:%G' "$f" 2>/dev/null || echo MISSING)"
   case "$f:$mode" in
-    /etc/usque:750\ root:usque|/etc/usque/config.json:640\ root:usque) pass "$f perms $mode" ;;
-    *) fail "$f perms $mode (expected 750 root:usque dir / 640 root:usque file)" ;;
+    /etc/usque:750\ root:usque|/etc/usque:700\ root:root|/etc/usque/config.json:640\ root:usque|/etc/usque/config.json:600\ root:root) pass "$f perms $mode" ;;
+    *) fail "$f perms $mode (expected restricted root-owned perms)" ;;
   esac
 done
 
-echo "== WARP egress adapter (usque MASQUE) =="
-if [ "$(systemctl is-active usque-warp-socks.service 2>/dev/null)" = "active" ]; then pass "usque-warp-socks active"; else fail "usque-warp-socks not active (WARP default path dead)"; fi
-if curl -sk -m 20 --socks5-hostname 127.0.0.1:40000 https://www.cloudflare.com/cdn-cgi/trace 2>/dev/null | grep -q '^warp=on'; then pass "adapter reaches WARP (warp=on)"; else fail "adapter not reaching WARP"; fi
+echo "== Native Mihomo WARP (type: masque) =="
+_warp_type="$(curl -fsS -m 5 http://127.0.0.1:9090/proxies/via-warp 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin).get("type",""))' 2>/dev/null || true)"
+if [ "$_warp_type" = "Masque" ]; then pass "via-warp outbound type=Masque"; else fail "via-warp outbound type='${_warp_type:-missing}', expected Masque"; fi
 
 echo "== Egress: default must be WARP/FR via Mihomo MATCH =="
 TRACE="$(curl -sk -m 15 https://www.cloudflare.com/cdn-cgi/trace 2>/dev/null || true)"
@@ -115,15 +116,14 @@ case "$CODE6" in 200|301|302) pass "IPv6 Google reachable via-proton (HTTP $CODE
 echo "== Container transit + UID exclusions =="
 rules_now="$(ip rule show)"
 if printf '%s' "$rules_now" | grep -qE 'iif (br-|docker0|tailscale0)'; then pass "bridge+tailscale ingress routed to TUN (include-interface)"; else fail "no bridge/tailscale iif rules (transit not captured)"; fi
-_u1="$(id -u usque 2>/dev/null || echo '')"
-_u2="$(id -u cloudflared 2>/dev/null || echo '')"
+_u_cf="$(id -u cloudflared 2>/dev/null || echo '')"
 # NOTE: reading the live config needs root (mode 600). Without sudo this
 # fails closed (FAIL below), by design.
 _cfg_uids="$(sudo -n grep -m1 'exclude-uid' /etc/mihomo/config.yaml 2>/dev/null || true)"
-if [ -n "$_cfg_uids" ] && [ -n "$_u1" ] && [ -n "$_u2" ] && printf '%s' "$_cfg_uids" | grep -q "$_u1" && printf '%s' "$_cfg_uids" | grep -q "$_u2"; then
-  pass "exclude-uid covers usque($_u1)+cloudflared($_u2)"
+if [ -n "$_cfg_uids" ] && [ -n "$_u_cf" ] && printf '%s' "$_cfg_uids" | grep -qw "$_u_cf"; then
+  pass "exclude-uid covers cloudflared($_u_cf)"
 else
-  fail "exclude-uid missing adapter UIDs (config: ${_cfg_uids:-unreadable})"
+  fail "exclude-uid missing cloudflared UID (config: ${_cfg_uids:-unreadable})"
 fi
 CNAME="$(docker ps --filter "name=${PROBE_CONTAINER:-parse}" --format '{{.Names}}' 2>/dev/null | head -1)"
 if [ -n "$CNAME" ]; then
@@ -134,6 +134,73 @@ if [ -n "$CNAME" ]; then
   fi
 else
   warn "no parse container found for egress test"
+fi
+
+echo "== UDP end-to-end (mihomo0 -> via-proton + via-warp) =="
+# Probe non-port-53 UDP (SNTP/123) so tun.dns-hijack ([any:53]) cannot
+# short-circuit the check with a local fake-IP response.
+udp_ntp_probe() {
+  local host="$1" label="$2"
+  if HOST="$host" python3 -c '
+import os, socket
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+s.settimeout(6.0)
+s.sendto(b"\x1b" + b"\x00" * 47, (os.environ["HOST"], 123))
+data, _ = s.recvfrom(128)
+assert len(data) >= 48
+s.close()
+' 2>/dev/null; then
+    pass "real UDP/123 round-trip via $label ($host)"
+  else
+    fail "real UDP/123 round-trip failed via $label ($host)"
+  fi
+}
+udp_ntp_probe "time.cloudflare.com" "via-warp"
+udp_ntp_probe "time.google.com" "via-proton"
+_jout="$(journalctl -u mihomo --since "5 minutes ago" --no-pager 2>/dev/null || sudo -n journalctl -u mihomo --since "5 minutes ago" --no-pager 2>/dev/null || echo "__JOURNAL_UNREADABLE__")"
+if [ "$_jout" = "__JOURNAL_UNREADABLE__" ]; then
+  fail "mihomo journal unreadable (cannot verify zero warning/error/fatal)"
+elif printf '%s\n' "$_jout" | grep -qE 'level=(warning|error|fatal)'; then
+  fail "mihomo journal has warning/error/fatal in last 5m"
+else
+  pass "mihomo journal clean (no warning/error/fatal in last 5m)"
+fi
+
+echo "== cloudflared tunnel =="
+if [ "$(systemctl is-active cloudflared.service 2>/dev/null)" = "active" ]; then pass "cloudflared.service active"; else fail "cloudflared.service not active"; fi
+if ps -eo user:20=,comm= | awk '$2=="cloudflared"{print $1; exit}' | grep -qx 'cloudflared'; then
+  pass "cloudflared running as user cloudflared"
+else
+  fail "cloudflared not running as user cloudflared"
+fi
+_cf_ready="$(curl -fsS -m 5 http://127.0.0.1:20241/ready 2>/dev/null | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get("readyConnections",0))' 2>/dev/null || echo 0)"
+if [ "$_cf_ready" -ge 1 ] 2>/dev/null; then
+  pass "cloudflared readyConnections=$_cf_ready"
+else
+  fail "cloudflared readyConnections=$_cf_ready (<1)"
+fi
+
+echo "== ts-sni-relay (:443) =="
+if [ "$(systemctl is-active ts-sni-relay.service 2>/dev/null)" = "active" ]; then pass "ts-sni-relay.service active"; else fail "ts-sni-relay.service not active"; fi
+if ps -eo user:20=,args= | awk '/ts-sni-relay\.py/{print $1; exit}' | grep -qx 'ts-relay'; then
+  pass "ts-sni-relay running as user ts-relay"
+else
+  fail "ts-sni-relay not running as user ts-relay"
+fi
+if curl -m 10 -s --resolve controlplane.tailscale.com:443:127.0.0.1 'https://controlplane.tailscale.com:443/key?v=130' 2>/dev/null | grep -q 'mkey'; then
+  pass "ts-sni-relay allows *.tailscale.com"
+else
+  fail "ts-sni-relay failed *.tailscale.com passthrough"
+fi
+if curl -m 5 -sk --resolve example.com:443:127.0.0.1 'https://example.com:443/' >/dev/null 2>&1; then
+  fail "ts-sni-relay accepted disallowed SNI example.com"
+else
+  pass "ts-sni-relay drops disallowed SNI"
+fi
+if python3 -c 'import socket; s=socket.create_connection(("127.0.0.1",443),timeout=5); s.sendall(b"GET / HTTP/1.1\r\n\r\n"); assert s.recv(1024)==b""; s.close()' 2>/dev/null; then
+  pass "ts-sni-relay drops non-TLS garbage with immediate EOF"
+else
+  fail "ts-sni-relay did not drop non-TLS garbage cleanly"
 fi
 
 echo "== SSH / Tailscale / Docker =="

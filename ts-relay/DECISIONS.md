@@ -13,3 +13,16 @@
 - **Decision:** Strict split: `ts-relay/ts-relay-net.sh` owns ONLY port 443 (mark `0x1` / table 100); `usque/ssh-link.sh` owns ONLY port 22 (mark `0x2` / table 101). `install.sh` deletes the legacy multiport (22,443) rule on deploy. Table/mark numbers intentionally differ to avoid cross-slice coupling.
 - **Consequences:** Each slice deploys and rolls back independently; deploy order is ssh-link first (port 22 never uncovered), then ts-relay reinstall.
 - **Rollback:** Re-add the multiport rule is NOT the rollback; rollback is `systemctl disable --now ts-sni-relay` (relay) and `systemctl disable --now usque-ssh-link` + delete rule 1001/table 101 (SSH), each independent.
+
+## [2026-12-12] ADR-003: Hardened unprivileged dual-stack SNI relay and Xray cleanup
+
+> Note: supersedes ADR-002 (retires `ts-relay-net.sh` and fwmark/table 100).
+
+- **Context:** Mihomo now owns `:22` and `:443` reply-path routing via `SRC-PORT` rules, making `ts-relay-net.sh` (fwmark `0x1` / table 100) obsolete. The legacy Xray Hysteria2 server config (`server/config.json`, `server/xray.service`) and `clients/mihomo-client.yaml` were unused, and `ts-sni-relay.py` ran as root without connection caps, strict RFC label validation, or dual-stack IPv6 support.
+- **Decision:**
+  - Delete `server/config.json`, `server/xray.service`, `clients/mihomo-client.yaml`, and `ts-relay-net.sh`.
+  - Harden `ts-sni-relay.py`: dual-stack `[::]:443` (`socket.create_server` with `dualstack_ipv6=True`), strict RFC `*.tailscale.com` regex, `MAX_CONNS=256`, handshake/upstream/idle timeouts, and live DNS resolution permitting Mihomo fake-IP ranges while rejecting loopback/unspecified/multicast.
+  - Run `ts-sni-relay.service` as unprivileged `ts-relay` user with `CAP_NET_BIND_SERVICE`, `NoNewPrivileges=true`, `ProtectSystem=strict`, `ProtectHome=true`, `PrivateTmp=true`.
+  - Fix `clients/mihomo-tailscale.yaml` to exclude `192.200.0.0/24` and resolve `+.tailscale.com` via direct Iranian UDP DNS (`178.22.122.100`, `185.51.200.2`) to prevent `ts://tailscale` bootstrap deadlocks.
+- **Consequences:** Single-slice Tailscale SNI relay with least-privilege isolation and zero unused Xray artifacts.
+- **Rollback:** `sudo systemctl disable --now ts-sni-relay.service`.

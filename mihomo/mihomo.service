@@ -1,7 +1,7 @@
 [Unit]
 Description=Mihomo TUN domain routing (full-switch)
-After=network-online.target usque-warp-socks.service
-Wants=network-online.target usque-warp-socks.service
+After=network-online.target
+Wants=network-online.target
 
 [Service]
 Type=simple

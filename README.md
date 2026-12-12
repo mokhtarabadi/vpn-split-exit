@@ -1,48 +1,62 @@
 # vpn-split-exit
 
-Headless-Linux exit node where **Mihomo is the only routing decision maker**. Traffic is matched by domain (AI services, Google, Spotify) and sent through a Proton WireGuard outbound (US) or the WARP path; everything else goes through WARP. WARP itself is carried by a small `usque` MASQUE adapter because Cloudflare's WARP WireGuard endpoint is unreachable from this host (ADR-007). The host advertises itself as a **Tailscale exit node**, so peers inherit the same split. Full IPv4 + IPv6 on both exits.
+Headless-Linux exit node where **one Mihomo process** owns all routing and both upstream tunnels. Domain/SNI matching routes AI services, Google, and Spotify through a **Proton WireGuard** outbound (US), while all other traffic exits through a **native Cloudflare WARP MASQUE** outbound (`type: masque`). The host advertises itself as a **Tailscale exit node**, so peers inherit the split. Full IPv4 + IPv6 on both exits.
 
-## How it works
+## How It Works
 
 ```
 host apps ─┐
-Tailscale  ├─► mihomo0 TUN (rule 9000 / table 2022) ─┬─► via-proton  (WireGuard, US)   AI · Google · Spotify
-transit ───┘                                          ├─► via-warp    (SOCKS5 → usque MASQUE) everything else
-                                                      │    via-physical(ens3)  replies for public :22 · :443
-                                                      └─► via-tailscale(tailscale0) 100.64.0.0/10 · *.ts.net
+Tailscale  ├─► mihomo0 TUN (rule 9000 / table 2022) ─┬─► via-proton    (type: wireguard, US) AI · Google · Spotify
+Docker ────┘                                          ├─► via-warp      (type: masque, 443/QUIC) everything else
+                                                      ├─► via-physical  (ens3) replies for public :22 · :443
+                                                      └─► via-tailscale (tailscale0) 100.64.0.0/10 · *.ts.net
 ```
 
-- No kernel WireGuard interfaces, no custom iptables marks, no hook scripts at runtime.
-- Inbound delivery to local services is unaffected; replies are pinned out of `ens3` by `SRC-PORT` rules.
-- Tailscale exit-node transit is captured and routed by the same rules.
-- Docker bridges are captured at TUN ingress (`include-interface`), so container traffic itself follows the same rules; loopback-bound published ports are unaffected (ADR-008).
+- Single-process routing: no kernel WireGuard interfaces, no `usque-warp-socks` sidecar, no custom iptables marks.
+- Inbound services (`sshd` `:22`, `ts-sni-relay` `:443`) receive locally and pin replies to `ens3` via `SRC-PORT` rules.
+- Tailscale exit-node transit and Docker bridge egress (`tun.include-interface`) are captured into `mihomo0` and routed by the same domain rules; loopback-bound published ports are unaffected (ADR-008).
+- `cloudflared` runs as dedicated system user `cloudflared` (UID in `tun.exclude-uid`) so its QUIC tunnel dials bypass the TUN.
 
 ## Layout
 
-- `mihomo/` — the routing brain (renderer, installer, systemd units, probe). See `mihomo/README.md` + `mihomo/DECISIONS.md`.
-- `ts-relay/` — TLS SNI relay for `*.tailscale.com` on `:443` (still required; Mihomo has no SNI relay listener). See `ts-relay/README.md` + `ts-relay/DECISIONS.md`.
-- WARP transport: `usque-warp-socks.service` (MASQUE on 443/QUIC → local SOCKS5). Cloudflare's WARP WireGuard endpoint is blocked from this host, so WARP rides MASQUE; Mihomo still owns routing (ADR-007).
-- `staging/` — third-party release artifacts + `checksums.txt` (usque, mihomo). Binaries are gitignored.
+- `mihomo/` — routing brain (renderer, installer, systemd unit, unified probe). See `mihomo/README.md` and `mihomo/DECISIONS.md`.
+- `ts-relay/` — hardened unprivileged dual-stack TLS SNI relay for `*.tailscale.com` on `:443` + phone client config. See `ts-relay/README.md` and `ts-relay/DECISIONS.md`.
+- `staging/` — pinned checksums (`checksums.txt`) and `DECISIONS.md`. Binaries are gitignored.
 - `tasks/` — Kanban task files (source of truth).
 
-## Quick start (fresh host)
+## Fresh-Host Installation Runbook
 
-1. Place a Proton WireGuard config at `/etc/wireguard/proton.conf` (mode 600; never commit it anywhere).
-2. `DRY_RUN=1 bash mihomo/render-mihomo-config.sh` — masked preview, no root.
-3. `sudo bash mihomo/install-service.sh` — installs Mihomo + the `usque` WARP adapter + real config (rendered under sudo) + units; restarts if already running. If it reports a missing WARP account, run `sudo usque --config /etc/usque/config.json register -a -n split-warp` and re-run this step.
-4. Open a new SSH session, then `sudo systemctl enable --now mihomo.service`.
-5. `bash mihomo/probe-mihomo.sh` — full verification matrix.
+1. **Credentials (root-owned, never committed):**
+   - Place Proton WireGuard config at `/etc/wireguard/proton.conf` (`chmod 600`).
+   - Place WARP MASQUE credentials at `/etc/usque/config.json` (`chmod 600` or `640`). On a brand-new host without an existing file, generate it once with a temporary `usque v4.2.1` binary (checksum in `staging/checksums.txt`): `sudo usque --config /etc/usque/config.json register -a -n split-warp`, then remove the temporary binary before running `mihomo/install-service.sh`.
+   - If running Cloudflare Tunnel, place its token at `/etc/cloudflared/token`.
+2. **Preview rendered config (no root, secrets masked):**
+   ```bash
+   DRY_RUN=1 bash mihomo/render-mihomo-config.sh
+   ```
+3. **Install & start Mihomo (Proton WG + native WARP MASQUE + `cloudflared` UID exclusion):**
+   ```bash
+   sudo bash mihomo/install-service.sh
+   ```
+   On a fresh host where `mihomo.service` is not yet active, open a second SSH session to confirm no lockout, then run:
+   ```bash
+   sudo systemctl enable --now mihomo.service
+   ```
+4. **Install & start `ts-sni-relay` (`:443` as unprivileged `ts-relay` user):**
+   ```bash
+   sudo bash ts-relay/install.sh
+   ```
+5. **Enable Tailscale exit node (if not already advertised):**
+   ```bash
+   sudo tailscale up --advertise-exit-node
+   ```
+6. **Run full verification matrix:**
+   ```bash
+   bash mihomo/probe-mihomo.sh
+   ```
 
-## Verification
+## Verification & Safety
 
-- `bash mihomo/probe-mihomo.sh` — TUN, rule 9000, per-exit traces (v4+v6), AI/Google/Spotify chains, listeners, Tailscale, Docker.
-- `DRY_RUN=1 bash mihomo/render-mihomo-config.sh` — config shape without secrets.
-- Root-only checks (`wg` is gone; these replace it): `sudo -n stat` on secret files, `ip rule`, `journalctl -u mihomo`.
-
-## Safety
-
-- `/etc/wireguard/proton.conf` and `/etc/usque/config.json` hold private keys (`600 root:root` / `640 root:usque`, never printed, never read by agents).
-- `/etc/mihomo/config.yaml` is the only rendered secret file (`600`), produced by a Manager-run render.
-- Rotating a leaked Proton config means generating a new one in the Proton panel and re-running the install.
-- Hands never `git add/commit/push`; the Manager pushes after reviewing `git status`.
+- `bash mihomo/probe-mihomo.sh` — verifies `mihomo0` + IPv6 + rule 9000, retired kernel/`usque` units, `via-warp` `Masque` outbound, Proton US + WARP v4/v6 exits, AI/Google/Spotify chains, real UDP/123 SNTP round-trips via both exits + fail-closed Mihomo journal check, `cloudflared` readiness, `ts-sni-relay` allow/drop/non-TLS EOF, container transit, and external `:22`/`:443` reachability.
+- `/etc/wireguard/proton.conf`, `/etc/usque/config.json`, `/etc/cloudflared/token`, and `/etc/mihomo/config.yaml` are never committed or read by agents.
 - Rollback: `sudo systemctl disable --now mihomo.service` returns the host to raw direct egress.

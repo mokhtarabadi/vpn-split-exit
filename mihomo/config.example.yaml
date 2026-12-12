@@ -20,9 +20,9 @@ tun:
   inet6-address: [fdfe:dcba:9876::1/126]
   dns-hijack: [any:53, tcp://any:53]
   # auto-detected at render: lo + tailscale0 + docker bridges (ADR-008)
-  # example shape only — real UIDs come from `id -u usque` / `id -u cloudflared`
+  # example shape only — real UID comes from `id -u cloudflared`
   include-interface: [lo, tailscale0, docker0]
-  exclude-uid: [1001, 1002]
+  exclude-uid: [1001]
   route-exclude-address:
     - 192.168.10.0/24 # placeholder: physical subnet, auto-detected at render
     - 172.17.0.0/16 # placeholder: docker bridge nets, auto-detected at render
@@ -81,10 +81,17 @@ proxies:
         public-key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
         allowed-ips: ['0.0.0.0/0', '::/0']
   - name: via-warp
-    type: socks5
-    server: 127.0.0.1
-    port: 40000
+    type: masque
+    interface-name: ens3
+    server: 162.159.198.1
+    port: 443
+    private-key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+    public-key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+    ip: 172.16.0.2
+    ipv6: 2606:4700:110::2
+    mtu: 1280
     udp: true
+    ip-version: dual
   - {name: via-physical, type: direct, interface-name: ens3}
   - {name: via-tailscale, type: direct, interface-name: tailscale0}
 

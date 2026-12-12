@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Sibling Docs: mihomo/README.md | Decisions: mihomo/DECISIONS.md
 # Generates the full-switch Mihomo config (Proton as a native WireGuard
-# outbound, WARP via the local MASQUE SOCKS5 adapter; real keys only in the
+# outbound, WARP as a native Mihomo MASQUE outbound; real keys only in the
 # root-owned render). DRY_RUN=1 prints masked config.
 set -euo pipefail
 
@@ -20,6 +20,7 @@ TUN_STACK="${TUN_STACK:-mips}"
 AUTO_REDIRECT="${AUTO_REDIRECT:-false}"
 STRICT_ROUTE="${STRICT_ROUTE:-false}"
 PROTON_CONF="${PROTON_CONF:-/etc/wireguard/proton.conf}"
+USQUE_CONF="${USQUE_CONF:-/etc/usque/config.json}"
 DUMMY_KEY="AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
 P_PRIV="$DUMMY_KEY"
 P_PUB="$DUMMY_KEY"
@@ -28,6 +29,13 @@ P_IP6="2a07:b944::2:2/128"
 P_SERVER="146.70.230.130"
 P_PORT="51820"
 P_MTU="1420"
+W_PRIV="$DUMMY_KEY"
+W_PUB="$DUMMY_KEY"
+W_IP4="172.16.0.2"
+W_IP6="2606:4700:110::2"
+W_SERVER="162.159.198.1"
+W_PORT="443"
+W_MTU="1280"
 
 parse_proton() {
   [ -r "$PROTON_CONF" ] || return 0
@@ -54,8 +62,32 @@ parse_proton() {
   if [ -n "$_v" ]; then P_MTU="$_v"; fi
 }
 
-# WARP has no WG profile: its endpoint is unreachable from this host
-# (ADR-007), so via-warp is the local SOCKS5 MASQUE adapter below.
+# Parse WARP MASQUE credentials from root-owned /etc/usque/config.json.
+# Strips PEM headers from endpoint_pub_key/private_key to raw base64 DER
+# required by Mihomo's native type: masque outbound (ADR-010).
+parse_warp_masque() {
+  [ -r "$USQUE_CONF" ] || return 0
+  local _out
+  _out="$(USQUE_CONF="$USQUE_CONF" python3 - <<'PY'
+import json, os, shlex
+with open(os.environ["USQUE_CONF"]) as f:
+    c = json.load(f)
+def strip_pem(v):
+    return "".join(ln.strip() for ln in (v or "").strip().splitlines() if not ln.strip().startswith("-----"))
+vals = {
+    "W_PRIV": strip_pem(c.get("private_key", "")),
+    "W_PUB": strip_pem(c.get("endpoint_pub_key", "")),
+    "W_IP4": (c.get("ipv4") or "").strip(),
+    "W_IP6": (c.get("ipv6") or "").strip(),
+    "W_SERVER": (c.get("endpoint_v4") or "").strip(),
+}
+for k, v in vals.items():
+    if v:
+        print(f"{k}={shlex.quote(v)}")
+PY
+)"
+  eval "$_out"
+}
 
 for ifc in "$PHYS_IFACE" "$TS_IFACE"; do
   ip link show dev "$ifc" >/dev/null 2>&1 || { echo "ERROR: interface not found: $ifc" >&2; exit 1; }
@@ -96,11 +128,11 @@ emit_config() {
   if [ -n "$STAGING_UID" ]; then
     staging_tun_line="  include-uid: [$STAGING_UID]"
   fi
-  # Adapter/daemon UIDs whose own upstream dials must never be captured:
-  # usque (WARP MASQUE) and cloudflared (QUIC to edge). See ADR-007/008.
+  # Daemon UIDs whose own upstream dials must never be captured:
+  # cloudflared (QUIC to edge). See ADR-008/010.
   local exclude_uid_line=""
   _exclude_uids=""
-  for _u in usque cloudflared; do
+  for _u in cloudflared; do
     _uid="$(id -u "$_u" 2>/dev/null || true)"
     if [ -n "$_uid" ]; then
       if [ -z "$_exclude_uids" ]; then
@@ -115,8 +147,13 @@ emit_config() {
   fi
   local include_tun_line="  include-interface: [lo, $TS_IFACE$DOCKER_IFACE_SUFFIX]"
   parse_proton
+  parse_warp_masque
   if [ "$DRY_RUN" != "1" ] && [ "$P_PRIV" = "$DUMMY_KEY" ]; then
     echo "ERROR: Proton private key not readable from $PROTON_CONF (real render requires it; dummy fallback is preview-only)" >&2
+    exit 1
+  fi
+  if [ "$DRY_RUN" != "1" ] && { [ "$W_PRIV" = "$DUMMY_KEY" ] || [ "$W_PUB" = "$DUMMY_KEY" ]; }; then
+    echo "ERROR: WARP MASQUE keys not readable from $USQUE_CONF (real render requires them; dummy fallback is preview-only)" >&2
     exit 1
   fi
 cat <<YAML_EOF
@@ -206,10 +243,17 @@ proxies:
         public-key: $P_PUB
         allowed-ips: ['0.0.0.0/0', '::/0']
   - name: via-warp
-    type: socks5
-    server: 127.0.0.1
-    port: 40000
+    type: masque
+    interface-name: $PHYS_IFACE
+    server: $W_SERVER
+    port: $W_PORT
+    private-key: $W_PRIV
+    public-key: $W_PUB
+    ip: $W_IP4
+    ipv6: $W_IP6
+    mtu: $W_MTU
     udp: true
+    ip-version: dual
   - {name: via-physical, type: direct, interface-name: $PHYS_IFACE}
   - {name: via-tailscale, type: direct, interface-name: $TS_IFACE}
 

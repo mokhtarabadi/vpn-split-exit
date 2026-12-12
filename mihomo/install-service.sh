@@ -38,83 +38,17 @@ fi
 
 install -d -m 0700 /etc/mihomo /etc/mihomo/rules
 
-# WARP egress adapter: Cloudflare's WireGuard endpoint (UDP 2408) is blocked
-# from this host, so WARP rides MASQUE (443/QUIC) exposed as a local SOCKS5
-# proxy; Mihomo still owns every routing decision. See DECISIONS ADR-007/009.
-# UDP: released usque builds reject standard SOCKS5 UDP ASSOCIATE clients
-# (upstream issue #105, association keyed by ip:port); PR #107 fixes the bind
-# check, so the adapter is built from that pinned commit. The release binary
-# remains only as a build-failure fallback (TCP fine, UDP ASSOCIATE broken).
-USQUE_PR_SHA="79e3848a0060a054abbdccf24ea12f18524bb616"
-USQUE_STAMP="/usr/local/bin/.usque-pr-sha"
-GO_TARBALL="go1.27.5.linux-amd64.tar.gz"
-GO_SHA256="174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91"
-USQUE_SHA="4117e20695078af9c11edecd1a826c009bbc7ea0b7f64458612b4198910bc313"
-USQUE_ASSET="usque_4.2.1_linux_amd64.zip"
-USQUE_URL="https://github.com/Diniboy1123/usque/releases/download/v4.2.1/${USQUE_ASSET}"
-
-install_usque_fallback() {
-  UZ="$TMP_DIR/$USQUE_ASSET"
-  command -v unzip >/dev/null 2>&1 || { echo "ERROR: unzip not installed; cannot extract $USQUE_ASSET" >&2; return 1; }
-  echo "Installing WARP MASQUE adapter (release fallback, $USQUE_ASSET) ..."
-  if [ -f "$REPO_ROOT/staging/$USQUE_ASSET" ]; then
-    cp "$REPO_ROOT/staging/$USQUE_ASSET" "$UZ"
-  else
-    curl -fsSL -m 300 -o "$UZ" "$USQUE_URL"
-  fi
-  printf '%s  %s\n' "$USQUE_SHA" "$UZ" | sha256sum -c -
-  unzip -o -q "$UZ" usque -d "$TMP_DIR"
-  install -m 0755 "$TMP_DIR/usque" /usr/local/bin/usque
-  rm -f "$USQUE_STAMP"
-  echo "Installed /usr/local/bin/usque (release fallback)"
-}
-
-# Build the WARP MASQUE adapter from pinned commit $USQUE_PR_SHA (upstream PR #107).
-# Why direct SHA / PR-ref fetch instead of --branch: branch names disappear after
-# PR merge or cleanup, which would silently force a fallback to the release binary.
-# Edge case: verify checked-out HEAD matches $USQUE_PR_SHA before running go build.
-# Assumptions: curl and git exist on PATH; Go archive integrity is verified by $GO_SHA256.
-build_usque_pr() {
-  echo "Building WARP adapter from usque PR #107 @ $USQUE_PR_SHA ..."
-  command -v git >/dev/null 2>&1 || { echo "WARN: git not installed; cannot build PR107" >&2; return 1; }
-  curl -fsSL -m 600 -o "$TMP_DIR/$GO_TARBALL" "https://go.dev/dl/$GO_TARBALL" || return 1
-  printf '%s  %s\n' "$GO_SHA256" "$TMP_DIR/$GO_TARBALL" | sha256sum -c - >/dev/null || return 1
-  tar -xzf "$TMP_DIR/$GO_TARBALL" -C "$TMP_DIR" || return 1
-  mkdir -p "$TMP_DIR/usque-src"
-  git -C "$TMP_DIR/usque-src" init --quiet || return 1
-  git -C "$TMP_DIR/usque-src" remote add origin https://github.com/Diniboy1123/usque.git || return 1
-  # Fetch the exact commit directly first; fall back to the immutable GitHub PR ref if direct SHA fetch is rejected.
-  if ! git -C "$TMP_DIR/usque-src" fetch --quiet --depth 1 origin "$USQUE_PR_SHA"; then
-    git -C "$TMP_DIR/usque-src" fetch --quiet --depth 1 origin refs/pull/107/head || return 1
-  fi
-  git -C "$TMP_DIR/usque-src" checkout --quiet FETCH_HEAD || return 1
-  # Hard supply-chain gate: abort build if checked-out HEAD does not match the pinned SHA.
-  [ "$(git -C "$TMP_DIR/usque-src" rev-parse HEAD)" = "$USQUE_PR_SHA" ] || return 1
-  (cd "$TMP_DIR/usque-src" && env PATH="$TMP_DIR/go/bin:$PATH" GOPATH="$TMP_DIR/gopath" GOCACHE="$TMP_DIR/gocache" GOTOOLCHAIN=local CGO_ENABLED=0 go build -o "$TMP_DIR/usque" .) || return 1
-  install -m 0755 "$TMP_DIR/usque" /usr/local/bin/usque || return 1
-  printf '%s\n' "$USQUE_PR_SHA" > "$USQUE_STAMP"
-  echo "Installed PR107-built /usr/local/bin/usque"
-}
-
-if [ "$(cat "$USQUE_STAMP" 2>/dev/null || true)" = "$USQUE_PR_SHA" ] && [ -x /usr/local/bin/usque ]; then
-  echo "WARP MASQUE adapter (PR107 @$USQUE_PR_SHA) already installed"
-elif build_usque_pr; then
-  :
-else
-  echo "WARN: PR107 source build failed; falling back to release binary (UDP ASSOCIATE limitation applies)" >&2
-  install_usque_fallback
-fi
+# WARP egress uses Mihomo's native type: masque outbound (ADR-010) reading
+# root-owned /etc/usque/config.json; no separate usque-warp-socks daemon.
 [ -r /etc/usque/config.json ] || {
-  echo "ERROR: /etc/usque/config.json missing (WARP account data). Run: sudo usque refresh/register" >&2
+  echo "ERROR: /etc/usque/config.json missing (WARP MASQUE account data)." >&2
   exit 1
 }
-# Service users must exist before any chown below (fresh-host safe).
-for _su in usque cloudflared; do
-  if ! id -u "$_su" >/dev/null 2>&1; then
-    useradd --system --no-create-home --shell /usr/sbin/nologin "$_su"
-    echo "Created system user: $_su"
-  fi
-done
+# Service user must exist before any chown below (fresh-host safe).
+if ! id -u cloudflared >/dev/null 2>&1; then
+  useradd --system --no-create-home --shell /usr/sbin/nologin cloudflared
+  echo "Created system user: cloudflared"
+fi
 install -d -m 0755 /etc/systemd/system/cloudflared.service.d
 install -m 0644 "$SCRIPT_DIR/cloudflared-user.conf" /etc/systemd/system/cloudflared.service.d/user.conf
 if [ -f /etc/cloudflared/token ]; then
@@ -126,23 +60,13 @@ if [ -d /etc/cloudflared ]; then
   chmod 0750 /etc/cloudflared || true
 fi
 
-# The adapter runs unprivileged: it needs to traverse the directory and read
-# the account file, and nothing more.
-install -d -m 0750 -o root -g usque /etc/usque
-chown root:usque /etc/usque/config.json
-chmod 0640 /etc/usque/config.json
-install -m 0644 "$SCRIPT_DIR/usque-warp-socks.service" /etc/systemd/system/usque-warp-socks.service
 systemctl daemon-reload
-systemctl enable --now usque-warp-socks.service
-systemctl try-restart usque-warp-socks.service || true
-sleep 1
-echo "WARP adapter: $(systemctl is-active usque-warp-socks.service)"
 if systemctl is-active --quiet cloudflared.service 2>/dev/null; then
   systemctl try-restart cloudflared.service || true
   echo "cloudflared picked up new user/exclusions: $(systemctl is-active cloudflared.service)"
 fi
 
-echo "Rendering real config (Proton conf from renderer defaults; WARP via local SOCKS5 adapter) ..."
+echo "Rendering real config (Proton WG + native WARP MASQUE) ..."
 if ! OUT=/etc/mihomo/config.yaml MIHOMO_BIN=/usr/local/bin/mihomo bash "$SCRIPT_DIR/render-mihomo-config.sh"; then
   cat >&2 <<'RENDER_FAIL'
 ERROR: render step failed; unit was NOT installed and routing was NOT enabled.
@@ -159,6 +83,14 @@ fi
 install -m 0644 "$SCRIPT_DIR/mihomo.service" /etc/systemd/system/mihomo.service
 systemctl daemon-reload
 echo "Unit installed: /etc/systemd/system/mihomo.service"
+
+# Retire legacy usque-warp-socks.service now that new config passed mihomo -t (ADR-010).
+if [ -f /etc/systemd/system/usque-warp-socks.service ] || [ -e /usr/local/bin/usque ] || [ -e /usr/local/bin/.usque-pr-sha ]; then
+  systemctl disable --now usque-warp-socks.service >/dev/null 2>&1 || true
+  rm -f /etc/systemd/system/usque-warp-socks.service /usr/local/bin/usque /usr/local/bin/.usque-pr-sha
+  systemctl daemon-reload
+  echo "Retired legacy usque-warp-socks.service and /usr/local/bin/usque"
+fi
 
 if [ "$(systemctl is-active mihomo.service 2>/dev/null)" = "active" ]; then
   systemctl restart mihomo.service

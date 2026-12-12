@@ -1,30 +1,25 @@
 # Slice: ts-relay
 
-TLS SNI relay for `*.tailscale.com` plus Mihomo (phone-side) and Xray (server-side) configs.
+TLS SNI relay for `*.tailscale.com` plus the phone-side Tailscale Mihomo client config.
 
 ## Duties
 
-- `ts-sni-relay.py` + `ts-relay-net.sh` + `ts-sni-relay.service` + `install.sh`: SNI relay on forwarder port 443 (no TLS termination, `*.tailscale.com` only, reply-path via table 100 / mark `0x1`).
-- `clients/`: phone-side Mihomo configs (`mihomo-client.yaml` Hysteria2, `mihomo-tailscale.yaml` Tailscale exit-node).
-- `server/`: Xray Hysteria2 server config + systemd unit.
-- `SETUP.md`: full server/client setup with this layout's paths.
+- `ts-sni-relay.py` + `ts-sni-relay.service` + `install.sh`: hardened dual-stack SNI relay on `:443` running as unprivileged user `ts-relay` (`CAP_NET_BIND_SERVICE`, no TLS termination, strict `*.tailscale.com` validation; reply-path routing owned by Mihomo `SRC-PORT,443,via-physical`, ADR-003).
+- `clients/mihomo-tailscale.yaml`: phone-side Mihomo config routing foreign traffic via the Tailscale exit-node and bypassing Iranian traffic directly.
+- `SETUP.md`: reproducible setup guide for the relay, phone hosts (`bindhosts`), and client config.
 
 ## Files
 
-- `ts-sni-relay.py` — the relay (Python stdlib only).
-- `ts-relay-net.sh` — firewall + reply-path routing (idempotent; port 443 only).
-- `ts-sni-relay.service` — systemd unit (runs net.sh in `ExecStartPre`).
-- `install.sh` — install: copy files + net.sh + enable/start + self-test (drops legacy multiport rule).
-- `clients/mihomo-client.yaml` — Hysteria2 client (Hy2 password is `CHANGEME_HY2_PASSWORD` placeholder).
+- `ts-sni-relay.py` — dual-stack SNI relay (Python stdlib only, connection cap 256, timeouts).
+- `ts-sni-relay.service` — hardened systemd unit (`User=ts-relay`, `ProtectSystem=strict`, `CAP_NET_BIND_SERVICE`).
+- `install.sh` — root install: creates `ts-relay` user, removes retired `/usr/local/bin/ts-relay-net.sh`, installs unit + script, allows `443/tcp`, runs allow/drop self-tests.
 - `clients/mihomo-tailscale.yaml` — Tailscale client (`auth-key` placeholder; state dir never in repo).
 - `clients/ruleset/.gitkeep` — rule-provider cache dir (downloaded at runtime, never committed).
-- `server/config.json` — Xray Hysteria2 server (auth is `CHANGEME_HY2_PASSWORD` placeholder).
-- `server/xray.service` — Xray systemd unit.
 - `SETUP.md` — setup guide (this layout).
-- `DECISIONS.md` — ADR-001 import, ADR-002 scope split 22/443.
+- `DECISIONS.md` — ADR-001 import, ADR-002 scope split, ADR-003 unprivileged relay hardening & Xray cleanup.
 
 ## Key Risks & Invariants
 
-- SSH (:22) is NOT handled here — it lives in `../usque/ssh-link.sh` (table 101 / mark `0x2`); no cross-coupling by design.
-- Secrets stay placeholders in repo: Hy2 password `CHANGEME_HY2_PASSWORD`, Tailscale `auth-key` placeholder; tailscale `*.state` / `profile-data/` / `key.pem` never enter the repo.
-- Live relay state (root-owned, not in repo): `/usr/local/bin/ts-sni-relay.py`, `/usr/local/bin/ts-relay-net.sh`, `/etc/systemd/system/ts-sni-relay.service`.
+- Reply-path routing for `:443` is owned by Mihomo (`SRC-PORT,443,via-physical` after `100.64.0.0/10,via-tailscale`), never iptables fwmarks (ADR-003).
+- Secrets stay placeholders in repo: Tailscale `auth-key` placeholder (`tskey-auth-xxxx`); tailscale `*.state` / `profile-data/` / `key.pem` never enter the repo.
+- Live relay state (root-owned, not in repo): `/usr/local/bin/ts-sni-relay.py`, `/etc/systemd/system/ts-sni-relay.service`.
