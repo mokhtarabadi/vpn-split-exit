@@ -208,6 +208,9 @@ FREE_US_EOF
 FREE_PORN_EOF
 )"
     free_us_rules_block='  - RULE-SET,category-porn,via-free-us
+  - DOMAIN-SUFFIX,onlyfans.com,via-free-us
+  - DOMAIN-SUFFIX,fansly.com,via-free-us
+  - DOMAIN-SUFFIX,fux.com,via-free-us
   - DOMAIN-KEYWORD,torrent,via-free-us
   - DST-PORT,6881-6889,via-free-us'
   fi
@@ -273,6 +276,7 @@ dns:
   direct-nameserver: [1.1.1.1, 1.0.0.1]
   direct-nameserver-follow-policy: false
   proxy-server-nameserver: [1.1.1.1, 1.0.0.1]
+  disable-qtype-65: true
 
 proxies:
   - name: via-proton

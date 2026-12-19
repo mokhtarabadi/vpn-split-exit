@@ -268,4 +268,16 @@ ships a release containing the fix, then pin that release instead.
 - A `category-porn` rule-provider (`.mrs`, domain behavior, MetaCubeX/meta-rules-dat — same source/format as `openai`/`anthropic`/`google`/`spotify`) plus `RULE-SET,category-porn,via-free-us`, `DOMAIN-KEYWORD,torrent,via-free-us` and `DST-PORT,6881-6889,via-free-us` sit before `MATCH,via-warp`.
 - `FREE_US_ENABLED` (default `1`) and `FREE_US_URL` env gates in the renderer; `config.example.yaml` mirrors the enabled shape; `probe-mihomo.sh` asserts a `category-porn` domain chains via `via-free-us`.
 
-**Consequences:** Porn-category and torrent-signal traffic egresses via rotating third-party free US nodes; those operators see destination domains/IPs/timing for routed flows (TLS content stays protected on the filtered node types). The subscription URL tracks a mutable `main` branch, so the node set is a daily-refreshed supply-chain input. BitTorrent peer traffic beyond tracker announces and the classic port range still falls through to `MATCH,via-warp`; reliable coverage needs a dedicated Docker subnet for the torrent client plus an `SRC-IP-CIDR` rule (future work, not this ADR). Rollback: re-render with `FREE_US_ENABLED=0` or revert the renderer change.
+## ADR-013 (2026-12-19): Explicit porn-domain overrides + ECH/DoH sniffing limits
+
+**Status:** Accepted.
+
+**Context:** The `category-porn` rule set does not cover every porn site (confirmed misses: `onlyfans.com`, `fansly.com`, `fux.com`), which fell through to `MATCH,via-warp`. Additionally, mihomo's sniffer supports TLS/QUIC/HTTP only and cannot decrypt ECH (Encrypted Client Hello); clients using ECH expose no readable SNI, so those connections have no host and fall to `MATCH` (WARP).
+
+**Decision:**
+- Add explicit `DOMAIN-SUFFIX` rules in `render-mihomo-config.sh` for confirmed misses (`onlyfans.com`, `fansly.com`, `fux.com`) before `MATCH,via-warp`.
+- Block DNS HTTPS/SVCB records (qtype 65) via `disable-qtype-65: true` in the DNS section, which strips ECH parameters from client DNS answers and forces fallback to A/AAAA + normal TLS with visible SNI. This makes ECH traffic sniffable and routeable instead of falling to `MATCH`.
+- No other sniffer config change: `parse-pure-ip`, `force-dns-mapping`, and `override-destination` are already optimal. DoH alone does not break routing because SNI is still present unless ECH is also used.
+- Document the ECH limitation; clients that require porn routing must disable ECH or use non-ECH paths.
+
+**Consequences:** The three sites now route via `via-free-us`. Future misses can be added as `DOMAIN-SUFFIX` lines. ECH traffic remains WARP-routed by design (unsniffable). Rollback: revert the added lines and re-render.

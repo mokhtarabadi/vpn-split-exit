@@ -30,7 +30,7 @@ Mihomo decides every route and transports both tunnels in one process.
 | TCP :443 relay replies | Physical `ens3` | `SRC-PORT,443` rule after the `100.64.0.0/10` tailscale rule, so Tailscale-peer 443 replies stay on `tailscale0` |
 | Tailscale CGNAT + `*.ts.net` | `tailscale0` | dedicated outbound; exit-node transit is **captured** by TUN and routed by the same rules (ADR-006) |
 | Docker containers | via Mihomo rules | bridges in `tun.include-interface`: container egress transits TUN (ADR-008); loopback-bound published ports unaffected |
-| Porn category + BitTorrent signals | Free US via `via-free-us` url-test group | RULE-SET `category-porn`; `DOMAIN-KEYWORD,torrent`; `DST-PORT,6881-6889` (tracker/keyword/port signals only — peer traffic on randomized ports is not matched, ADR-012) |
+| Porn category + BitTorrent signals | Free US via `via-free-us` url-test group | RULE-SET `category-porn` plus explicit `DOMAIN-SUFFIX` overrides for sites missing from the set (`onlyfans.com`, `fansly.com`, `fux.com`); `DOMAIN-KEYWORD,torrent`; `DST-PORT,6881-6889` (tracker/keyword/port signals only — peer traffic on randomized ports is not matched, ADR-012). ECH-encrypted SNI cannot be sniffed by mihomo and falls to `MATCH` (WARP); DoH alone does not break routing when SNI is present |
 | Everything else | WARP via native MASQUE | `MATCH,via-warp` |
 
 Both `via-proton` (`type: wireguard`) and `via-warp` (`type: masque`) run
