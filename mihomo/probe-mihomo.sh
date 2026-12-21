@@ -124,29 +124,73 @@ chain_assert "open.spotify.com" "https://open.spotify.com/" "via-proton"
 chain_assert "gemini.google.com" "https://gemini.google.com/" "via-proton"
 chain_assert "speed.cloudflare.com" "https://speed.cloudflare.com/__down?bytes=4000000" "via-warp"
 
-echo "== Free-US provider exit (porn category, ADR-012) =="
-if [ "${FREE_US_ENABLED:-1}" = "1" ]; then
+echo "== Free-NL provider exit (porn category, ADR-014) =="
+if [ "${FREE_US_ENABLED+x}" = "x" ] || [ "${FREE_US_URL+x}" = "x" ]; then
+  fail "legacy FREE_US_ENABLED/FREE_US_URL set; use FREE_NL_ENABLED/FREE_NL_URL (ADR-014)"
+  exit 1
+fi
+case "${FREE_NL_ENABLED:-1}" in
+  0|1) ;;
+  *) echo "ERROR: FREE_NL_ENABLED must be 0 or 1 (got '${FREE_NL_ENABLED:-}')" >&2; exit 1 ;;
+esac
+if [ "${FREE_NL_ENABLED:-1}" = "1" ]; then
   # Chain proof first: it exercises the lazy url-test group, which only
   # materializes its provider node list after first use since a restart.
-  chain_assert "pornhub.com" "https://www.pornhub.com/" "via-free-us"
+  chain_assert "pornhub.com" "https://www.pornhub.com/" "via-free-nl"
   # The provider node list materializes asynchronously during the first
   # health-check round after the group is exercised; poll a bounded budget.
-  _free_us_state=""
+  _free_nl_state=""
   for _try in $(seq 1 30); do
-    _free_us_state="$(curl -fsS -m 5 http://127.0.0.1:9090/proxies/via-free-us 2>/dev/null | python3 -c 'import json,sys; d=json.load(sys.stdin); t=d.get("type",""); n=len(d.get("all") or []); print(f"{t}:{n}")' 2>/dev/null || true)"
-    case "$_free_us_state" in URLTest:[1-9]*) break ;; esac
+    _free_nl_state="$(curl -fsS -m 5 http://127.0.0.1:9090/proxies/via-free-nl 2>/dev/null | python3 -c 'import json,sys; d=json.load(sys.stdin); t=d.get("type",""); n=len(d.get("all") or []); print(f"{t}:{n}")' 2>/dev/null || true)"
+    case "$_free_nl_state" in URLTest:[1-9]*) break ;; esac
     sleep 2
   done
-  case "$_free_us_state" in
-    URLTest:[1-9]*) pass "via-free-us group active ($_free_us_state nodes)" ;;
-    *) fail "via-free-us group missing or empty (state='${_free_us_state:-missing}', expected URLTest:>0)" ;;
+  case "$_free_nl_state" in
+    URLTest:[1-9]*) pass "via-free-nl group active ($_free_nl_state nodes)" ;;
+    *) fail "via-free-nl group missing or empty (state='${_free_nl_state:-missing}', expected URLTest:>0)" ;;
   esac
 else
-  if curl -fsS -m 5 http://127.0.0.1:9090/proxies/via-free-us >/dev/null 2>&1; then
-    fail "FREE_US_ENABLED=0 but via-free-us group still present in live config"
+  # Fail closed: only HTTP 404 proves absence. Timeouts, 000, or 5xx must fail.
+  _free_nl_code="$(curl -sS -o /dev/null -w '%{http_code}' -m 5 http://127.0.0.1:9090/proxies/via-free-nl || true)"
+  case "$_free_nl_code" in
+    404) pass "FREE_NL_ENABLED=0: via-free-nl group absent (HTTP 404)" ;;
+    200) fail "FREE_NL_ENABLED=0 but via-free-nl group still present in live config (HTTP 200)" ;;
+    *) fail "FREE_NL_ENABLED=0: unexpected controller response for via-free-nl (HTTP '${_free_nl_code:-err}')" ;;
+  esac
+fi
+# Verify retired US leftovers are absent regardless of FREE_NL_ENABLED (ADR-014).
+_free_us_proxy_code="$(curl -sS -o /dev/null -w '%{http_code}' -m 5 http://127.0.0.1:9090/proxies/via-free-us || true)"
+case "$_free_us_proxy_code" in
+  404) pass "retired via-free-us group absent (HTTP 404)" ;;
+  *) fail "retired via-free-us group check failed (HTTP '${_free_us_proxy_code:-err}', expected 404)" ;;
+esac
+_free_us_prov_tmp="$(mktemp)"
+_free_us_prov_code="$(curl -sS -o "$_free_us_prov_tmp" -w '%{http_code}' -m 5 http://127.0.0.1:9090/providers/proxies || true)"
+if [ "$_free_us_prov_code" = "200" ]; then
+  if python3 - "$_free_us_prov_tmp" <<'PY'
+import json, sys
+with open(sys.argv[1], "r", encoding="utf-8") as fh:
+    providers = json.load(fh).get("providers")
+if not isinstance(providers, dict):
+    raise SystemExit(2)
+if "free-us" in providers:
+    raise SystemExit(1)
+PY
+  then
+    pass "retired free-us provider absent from /providers/proxies"
   else
-    pass "FREE_US_ENABLED=0: via-free-us group absent as expected"
+    fail "retired free-us provider still present or /providers/proxies payload invalid"
   fi
+else
+  fail "retired free-us provider check failed (HTTP '${_free_us_prov_code:-err}', expected 200)"
+fi
+rm -f "$_free_us_prov_tmp"
+if [ -e /etc/mihomo/providers/free-us.yaml ] || [ -L /etc/mihomo/providers/free-us.yaml ]; then
+  fail "retired cache /etc/mihomo/providers/free-us.yaml still exists"
+elif [ "$(id -u)" -ne 0 ] && [ ! -x /etc/mihomo/providers ]; then
+  fail "cannot verify /etc/mihomo/providers/free-us.yaml absence without root/execute access"
+else
+  pass "retired cache /etc/mihomo/providers/free-us.yaml absent"
 fi
 
 echo "== IPv6 =="

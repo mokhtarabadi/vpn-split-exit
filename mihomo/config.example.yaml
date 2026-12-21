@@ -88,10 +88,10 @@ proxies:
   - {name: via-tailscale, type: direct, interface-name: tailscale0}
 
 proxy-providers:
-  free-us:
+  free-nl:
     type: http
-    path: ./providers/free-us.yaml
-    url: https://raw.githubusercontent.com/Au1rxx/free-vpn-subscriptions/main/output/by-country/clash-US.yaml
+    path: ./providers/free-nl.yaml
+    url: https://raw.githubusercontent.com/Au1rxx/free-vpn-subscriptions/main/output/country/NL/clash-0001.yaml
     interval: 86400
     proxy: DIRECT
     override:
@@ -104,9 +104,9 @@ proxy-providers:
       lazy: true
 
 proxy-groups:
-  - name: via-free-us
+  - name: via-free-nl
     type: url-test
-    use: [free-us]
+    use: [free-nl]
     url: https://www.gstatic.com/generate_204
     interval: 300
     tolerance: 50
@@ -175,7 +175,10 @@ rules:
   - RULE-SET,google,via-proton
   - RULE-SET,spotify,via-proton
   - GEOIP,google,via-proton,no-resolve
-  - RULE-SET,category-porn,via-free-us
-  - DOMAIN-KEYWORD,torrent,via-free-us
-  - DST-PORT,6881-6889,via-free-us
+  - RULE-SET,category-porn,via-free-nl
+  - DOMAIN-SUFFIX,onlyfans.com,via-free-nl
+  - DOMAIN-SUFFIX,fansly.com,via-free-nl
+  - DOMAIN-SUFFIX,fux.com,via-free-nl
+  - DOMAIN-KEYWORD,torrent,via-free-nl
+  - DST-PORT,6881-6889,via-free-nl
   - MATCH,via-warp

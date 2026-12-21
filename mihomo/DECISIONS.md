@@ -280,4 +280,21 @@ ships a release containing the fix, then pin that release instead.
 - No other sniffer config change: `parse-pure-ip`, `force-dns-mapping`, and `override-destination` are already optimal. DoH alone does not break routing because SNI is still present unless ECH is also used.
 - Document the ECH limitation; clients that require porn routing must disable ECH or use non-ECH paths.
 
-**Consequences:** The three sites now route via `via-free-us`. Future misses can be added as `DOMAIN-SUFFIX` lines. ECH traffic remains WARP-routed by design (unsniffable). Rollback: revert the added lines and re-render.
+**Consequences:** The three sites now route via `via-free-nl` (renamed from `via-free-us` in ADR-014). Future misses can be added as `DOMAIN-SUFFIX` lines. ECH traffic remains WARP-routed by design (unsniffable). Rollback: revert the added lines and re-render.
+
+## ADR-014 (2026-12-21): Free exit moves from the US list to the Netherlands list
+
+**Status:** Accepted (Manager request).
+
+**Context:** `output/by-country/` publishes `clash-US.yaml` and has no Netherlands file. The Netherlands nodes live at `output/country/NL/clash-0001.yaml`. That clash document contains `ss`, `vless`, `vmess`, `trojan`, and `hysteria2`. The sibling sing-box and v2ray files are the same nodes in other client formats. Mihomo's HTTP proxy-provider consumes the clash document. A name filter would drop types, so the provider stays unfiltered. The US names and `/etc/mihomo/providers/free-us.yaml` are leftovers once the URL changes.
+
+**Decision:**
+- Rename the provider to `free-nl`, the group to `via-free-nl`, and the env gates to `FREE_NL_ENABLED` / `FREE_NL_URL`.
+- Default URL is `https://raw.githubusercontent.com/Au1rxx/free-vpn-subscriptions/main/output/country/NL/clash-0001.yaml`.
+- Keep `override.skip-cert-verify: false`, the health-check, and no `filter` or `exclude-filter`, so every proxy type in the file stays eligible.
+- `install-service.sh` deletes `/etc/mihomo/providers/free-us.yaml` after `mihomo` restarts or starts and `systemctl is-active --quiet mihomo` succeeds, or immediately when `mihomo` is confirmed inactive.
+- Setting `FREE_US_ENABLED` or `FREE_US_URL` makes the renderer exit 1. `FREE_NL_URL` must be `http://` or `https://` and must not contain whitespace, quotes, `#`, or backslashes.
+- The probe rejects the retired env vars, treats only HTTP 404 as proof that `via-free-nl` is absent when disabled, and fails if `via-free-us`, the `free-us` provider, or the old cache file is still present.
+- `via-proton` (`type: wireguard`) and `via-warp` (`type: masque`) are unchanged.
+
+**Consequences:** Porn-category and torrent-signal traffic egresses through Netherlands free nodes of every type in that clash file. Proton and WARP are untouched. Rollback: set `FREE_NL_URL` back to the US clash URL and re-run install, or set `FREE_NL_ENABLED=0`.

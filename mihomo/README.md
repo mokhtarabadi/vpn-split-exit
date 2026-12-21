@@ -13,9 +13,9 @@ real-IP DNS over Cloudflare DoH + TLS/QUIC/HTTP sniffing), and exits through:
   `/etc/wireguard/proton.conf` at render time.
 - `via-warp` — native Mihomo `type: masque` outbound (443/QUIC), credentials
   from `/etc/usque/config.json` at render time (DECISIONS ADR-010).
-- `via-free-us` — optional third exit (ADR-012): `url-test` group over the
-  `free-us` proxy-provider (public subscription, all nodes with override.skip-cert-verify: false and provider health-check). Carries the porn category and BitTorrent signals. Disabled with
-  `FREE_US_ENABLED=0` at render time.
+- `via-free-nl` — optional third exit (ADR-014): `url-test` group over the
+  `free-nl` proxy-provider (Netherlands clash subscription, every proxy type in that file, `override.skip-cert-verify: false`, provider health-check). Carries the porn category and BitTorrent signals. Disabled with
+  `FREE_NL_ENABLED=0` at render time. `FREE_US_ENABLED` and `FREE_US_URL` are rejected. `FREE_NL_URL` must be an http(s) URL with no whitespace, quotes, `#`, or backslashes. The retired US cache is deleted after `mihomo` restarts or starts cleanly, or immediately when `mihomo` is confirmed inactive.
 
 Mihomo decides every route and transports both tunnels in one process.
 
@@ -30,12 +30,12 @@ Mihomo decides every route and transports both tunnels in one process.
 | TCP :443 relay replies | Physical `ens3` | `SRC-PORT,443` rule after the `100.64.0.0/10` tailscale rule, so Tailscale-peer 443 replies stay on `tailscale0` |
 | Tailscale CGNAT + `*.ts.net` | `tailscale0` | dedicated outbound; exit-node transit is **captured** by TUN and routed by the same rules (ADR-006) |
 | Docker containers | via Mihomo rules | bridges in `tun.include-interface`: container egress transits TUN (ADR-008); loopback-bound published ports unaffected |
-| Porn category + BitTorrent signals | Free US via `via-free-us` url-test group | RULE-SET `category-porn` plus explicit `DOMAIN-SUFFIX` overrides for sites missing from the set (`onlyfans.com`, `fansly.com`, `fux.com`); `DOMAIN-KEYWORD,torrent`; `DST-PORT,6881-6889` (tracker/keyword/port signals only — peer traffic on randomized ports is not matched, ADR-012). ECH-encrypted SNI cannot be sniffed by mihomo and falls to `MATCH` (WARP); DoH alone does not break routing when SNI is present |
+| Porn category + BitTorrent signals | Free NL via `via-free-nl` url-test group | RULE-SET `category-porn` plus explicit `DOMAIN-SUFFIX` overrides for sites missing from the set (`onlyfans.com`, `fansly.com`, `fux.com`); `DOMAIN-KEYWORD,torrent`; `DST-PORT,6881-6889` (tracker/keyword/port signals only — peer traffic on randomized ports is not matched, ADR-012/014). ECH-encrypted SNI cannot be sniffed by mihomo and falls to `MATCH` (WARP); DoH alone does not break routing when SNI is present |
 | Everything else | WARP via native MASQUE | `MATCH,via-warp` |
 
 Both `via-proton` (`type: wireguard`) and `via-warp` (`type: masque`) run
-natively inside Mihomo (ADR-010). The optional `via-free-us` exit is a
-proxy-provider (`free-us`, cached at `./providers/free-us.yaml` under the
+natively inside Mihomo (ADR-010). The optional `via-free-nl` exit is a
+proxy-provider (`free-nl`, cached at `./providers/free-nl.yaml` under the
 Mihomo working directory) fronted by a url-test group; its nodes are
 third-party free endpoints, so routed traffic exposes metadata to those
 operators (ADR-012). Real keys exist only in the root-owned

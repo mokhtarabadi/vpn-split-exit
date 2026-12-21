@@ -96,9 +96,16 @@ if [ "$(systemctl is-active mihomo.service 2>/dev/null)" = "active" ]; then
   systemctl restart mihomo.service
   sleep 2
   echo "mihomo.service was running: restarted. active=$(systemctl is-active mihomo.service)"
+  # Delete the retired US provider cache only after the replacement config and
+  # unit are active, so a failed install or restart cannot strand the old daemon.
+  systemctl is-active --quiet mihomo
+  rm -f /etc/mihomo/providers/free-us.yaml
   ip -o link show mihomo0 >/dev/null 2>&1 && echo "TUN mihomo0 present" || echo "WARN: mihomo0 absent (journalctl -u mihomo -n 50)"
 elif [ "${ENABLE_MIHOMO:-0}" = "1" ]; then
   systemctl enable --now mihomo.service
+  # Delete the retired US provider cache only after the unit starts cleanly.
+  systemctl is-active --quiet mihomo
+  rm -f /etc/mihomo/providers/free-us.yaml
   echo "mihomo.service enabled and started."
 else
   cat <<'NEXT_STEPS'
@@ -112,4 +119,8 @@ Then enable:
 Rollback at any time:
   sudo systemctl disable --now mihomo.service
 NEXT_STEPS
+  # Service is inactive and not started; confirm no active daemon before cleanup.
+  if ! systemctl is-active --quiet mihomo; then
+    rm -f /etc/mihomo/providers/free-us.yaml
+  fi
 fi
