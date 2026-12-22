@@ -199,6 +199,7 @@ proxy-providers:
     proxy: DIRECT
     override:
       skip-cert-verify: false
+      ip-version: ipv6-prefer
     health-check:
       enable: true
       url: https://www.gstatic.com/generate_204
@@ -306,6 +307,7 @@ proxies:
     ip: $P_IP4
     ipv6: $P_IP6
     udp: true
+    ip-version: ipv6-prefer   # v6 primary (300ms v4 fallback) so dual-stack destinations keep Proton IPv6
     mtu: $P_MTU
     persistent-keepalive: 25
     peers:
@@ -324,9 +326,9 @@ proxies:
     ipv6: $W_IP6
     mtu: $W_MTU
     udp: true
-    ip-version: dual
-  - {name: via-physical, type: direct, interface-name: $PHYS_IFACE}
-  - {name: via-tailscale, type: direct, interface-name: $TS_IFACE}
+    ip-version: ipv6-prefer
+  - {name: via-physical, type: direct, interface-name: $PHYS_IFACE, ip-version: ipv6-prefer}
+  - {name: via-tailscale, type: direct, interface-name: $TS_IFACE, ip-version: ipv6-prefer}
 $free_nl_block
 rule-providers:
   openai:

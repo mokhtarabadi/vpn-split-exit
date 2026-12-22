@@ -132,7 +132,7 @@ proxies:
     # dialer-proxy: ""         # if controlplane blocked in Iran, set to a DIRECT-capable proxy name
     # interface-name: ""       # optionally pin egress interface
     # routing-mark: 6666
-    ip-version: dual          # explicit: no IPv4 bias when the exit node is dual-stack
+    ip-version: ipv6-prefer   # v6 primary (300ms v4 fallback), like Android's own preference
 
 proxy-groups:
   - name: "PROXY"

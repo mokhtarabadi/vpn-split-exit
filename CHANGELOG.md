@@ -47,6 +47,8 @@
 
 - `ts-relay/clients/mihomo-tailscale.yaml`: DNS listener moved from `0.0.0.0:1053` to dual-stack `[::]:1053`, `ip-version: dual` made explicit on the Tailscale outbound, and the IPv6 note now names the Android app toggle / `SKIP_SYSTEM_IPV6_CHECK=1` requirement.
 
+- IPv6 preference (ADR-016): `ip-version: ipv6-prefer` on every outbound we control (client `tailscale`; server `via-proton`, `via-warp`, `via-physical`, `via-tailscale`, and the `free-nl` provider override); `dual` races families and usually picks IPv4. The probe now asserts that the AI and default egress report IPv6 without forcing `curl -6`.
+
 ### Removed
 
 - Host-side legacy: `wg-quick@proton` drop-in and unit enablement, `usque-nativetun`, `usque-ssh-link`, `/usr/local/bin/usque`, `ssh-link.sh`, `ts-relay-net.sh`, `/etc/usque` hook scripts, custom fwmark rules `0x1`→100 and `0x2`→101, tables 100/101. Secrets (`proton.conf`, usque `config.json`) retained.

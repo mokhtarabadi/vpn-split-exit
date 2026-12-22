@@ -66,6 +66,7 @@ proxies:
     ip: 10.2.0.2/32
     ipv6: 2a07:b944::2:2/128
     udp: true
+    ip-version: ipv6-prefer
     mtu: 1420
     persistent-keepalive: 25
     peers:
@@ -84,9 +85,9 @@ proxies:
     ipv6: 2606:4700:110::2
     mtu: 1280
     udp: true
-    ip-version: dual
-  - {name: via-physical, type: direct, interface-name: ens3}
-  - {name: via-tailscale, type: direct, interface-name: tailscale0}
+    ip-version: ipv6-prefer
+  - {name: via-physical, type: direct, interface-name: ens3, ip-version: ipv6-prefer}
+  - {name: via-tailscale, type: direct, interface-name: tailscale0, ip-version: ipv6-prefer}
 
 proxy-providers:
   free-nl:
@@ -97,6 +98,7 @@ proxy-providers:
     proxy: DIRECT
     override:
       skip-cert-verify: false
+      ip-version: ipv6-prefer
     health-check:
       enable: true
       url: https://www.gstatic.com/generate_204

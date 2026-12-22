@@ -311,3 +311,13 @@ ships a release containing the fix, then pin that release instead.
 - `probe-mihomo.sh` asserts `ip -6 rule 9000`, the v6 default route in table 2022, `net.ipv6.conf.all.forwarding=1`, a US exit over IPv6 for `chatgpt.com` (via-proton), and a v6-only destination (`ipv6.icanhazip.com`) reachable through WARP.
 
 **Consequences:** IPv6 exit-node transit works after install, and the probe fails if v6 capture or forwarding regresses. Enabling forwarding stops Router Advertisement processing on interfaces that accept RAs (tailscale/tailscale#6826); `ens3` has no global IPv6 here, so nothing is lost. Rollback: remove the sysctl drop-in and the v6 rule lines, then re-render and re-install.
+
+## ADR-016 (2026-12-22): Prefer IPv6 on proxied outbounds
+
+**Status:** Accepted.
+
+**Context:** `ip-version: dual` does not mean "IPv6 first": in mihomo's dialer both families are started as primary racers and whichever connects first wins (the `tcp-concurrent: true` path). In practice IPv4 usually wins. This showed up as Google's IPv6 test reporting no IPv6 while BrowserLeaks' IPv6-only leak endpoint reported the WARP IPv6, and as WebRTC/STUN seeing the Proton US IPv4 instead of the US IPv6 that native Tailscale produced (Tailscale forwards the OS's IPv6 choice instead of terminating and re-dialing). Local dialer test for the same dual-stack host: `dual` opened `104.16.123.96:443`; `ipv6-prefer` opened `[2607:f2d8:4010:51::5]:443`.
+
+**Decision:** Set `ip-version: ipv6-prefer` on every outbound that dials a hostname: the client `tailscale` outbound; the server `via-proton`, `via-warp`, `via-physical`, and `via-tailscale` outbounds; and the `free-nl` provider override. In mihomo this maps to `dialer.WithPreferIPv6()`: the IPv6 racer is primary and IPv4 is only a fallback returned after 300ms if v6 has not connected.
+
+**Consequences:** Every dual-stack destination keeps its IPv6 path (Proton US IPv6 for Google/AI/Spotify, WARP IPv6 for general egress, tailnet IPv6 for Tailscale), so Google's IPv6 test, BrowserLeaks, and STUN all see IPv6. IPv4-only destinations still work via the fallback; a broken AAAA costs at most 300ms. `via-physical` is the one trade-off: direct Iranian domains that publish AAAA but are unreachable over IPv6 pay that 300ms before falling back. The probe asserts that plain (non `-6`) requests to `chatgpt.com` and Cloudflare report IPv6 exits. Rollback: remove the `ip-version` lines (or set them back to `dual`), re-render, and re-install.

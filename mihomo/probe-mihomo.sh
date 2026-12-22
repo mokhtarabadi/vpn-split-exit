@@ -206,6 +206,18 @@ case "$CODE6" in 200|301|302) pass "IPv6 Google reachable via-proton (HTTP $CODE
 _trace6="$(curl -6 -sk -m 20 https://chatgpt.com/cdn-cgi/trace 2>/dev/null || true)"
 _loc6="$(printf '%s\n' "$_trace6" | sed -n 's/^loc=//p' | head -1)"
 if [ "$_loc6" = "US" ]; then pass "IPv6 AI exit via-proton (chatgpt.com loc=US)"; else fail "IPv6 AI exit not US (chatgpt.com loc=${_loc6:-unreachable})"; fi
+_trace6d="$(curl -sk -m 20 https://chatgpt.com/cdn-cgi/trace 2>/dev/null || true)"
+_ip6d="$(printf '%s\n' "$_trace6d" | sed -n 's/^ip=//p' | head -1)"
+case "$_ip6d" in
+  *:*) pass "AI egress prefers IPv6 ($_ip6d)";;
+  *) fail "AI egress chose IPv4 (${_ip6d:-unreachable})";;
+esac
+_traceD="$(curl -sk -m 20 https://www.cloudflare.com/cdn-cgi/trace 2>/dev/null || true)"
+_ipD="$(printf '%s\n' "$_traceD" | sed -n 's/^ip=//p' | head -1)"
+case "$_ipD" in
+  *:*) pass "default egress prefers IPv6 ($_ipD)";;
+  *) fail "default egress chose IPv4 (${_ipD:-unreachable})";;
+esac
 
 echo "== Container transit + UID exclusions =="
 rules_now="$(ip rule show)"

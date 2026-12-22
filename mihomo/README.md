@@ -58,6 +58,12 @@ the complete flag set is mandatory (see DECISIONS ADR-002 and ADR-011):
 - IPv6 mirror guards in `rules`: Tailscale ULA `fd7a:115c:a1e0::/48` exits
   `via-tailscale` before `SRC-PORT,443`; `::1/128`, `fe80::/10`, and
   `fc00::/7` exit `via-physical`
+- `ip-version: ipv6-prefer` on every outbound we control (`via-proton`,
+  `via-warp`, `via-physical`, `via-tailscale`, the `free-nl` provider
+  override, and the client's `tailscale` outbound): v6 is primary with a
+  300ms v4 fallback. `dual` races both families and usually wins with
+  IPv4, which is why Google's IPv6 test saw IPv4 while IPv6-only
+  endpoints worked (ADR-016).
 
 ## Files
 
