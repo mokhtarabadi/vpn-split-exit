@@ -366,10 +366,14 @@ rules:
   - SRC-PORT,22,via-physical
   - DOMAIN-SUFFIX,ts.net,via-tailscale
   - IP-CIDR,100.64.0.0/10,via-tailscale,no-resolve
+  - IP-CIDR6,fd7a:115c:a1e0::/48,via-tailscale,no-resolve  # Tailscale v6 ULA, same guard as 100.64.0.0/10
   - SRC-PORT,443,via-physical
   - IP-CIDR,127.0.0.0/8,via-physical,no-resolve
   - IP-CIDR,10.0.0.0/8,via-physical,no-resolve
   - IP-CIDR,192.168.0.0/16,via-physical,no-resolve
+  - IP-CIDR6,::1/128,via-physical,no-resolve
+  - IP-CIDR6,fe80::/10,via-physical,no-resolve
+  - IP-CIDR6,fc00::/7,via-physical,no-resolve          # after the Tailscale /48 above
   - DOMAIN-SUFFIX,openai.com,via-proton
   - DOMAIN-SUFFIX,chatgpt.com,via-proton
   - DOMAIN-SUFFIX,anthropic.com,via-proton

@@ -52,6 +52,12 @@ the complete flag set is mandatory (see DECISIONS ADR-002 and ADR-011):
 - `tun.inet6-address: [fdfe:dcba:9876::1/126]`
 - unit env `SKIP_SYSTEM_IPV6_CHECK=1`
 - `dns.ipv6: true` (`enhanced-mode: redir-host`)
+- kernel `net.ipv6.conf.all.forwarding=1` via `mihomo/ipv6-forwarding.conf`
+  installed to `/etc/sysctl.d/90-mihomo-ipv6-forwarding.conf` (exit-node
+  transit; Tailscale's own exit-node setup requires it, ADR-015)
+- IPv6 mirror guards in `rules`: Tailscale ULA `fd7a:115c:a1e0::/48` exits
+  `via-tailscale` before `SRC-PORT,443`; `::1/128`, `fe80::/10`, and
+  `fc00::/7` exit `via-physical`
 
 ## Files
 
@@ -61,6 +67,7 @@ the complete flag set is mandatory (see DECISIONS ADR-002 and ADR-011):
 | `cloudflared-user.conf` | systemd drop-in: runs cloudflared as user `cloudflared` (UID excluded from TUN, ADR-008) |
 | `config.example.yaml` | Generated shape (static example, dummy keys only) |
 | `install-service.sh` | Root install: Mihomo pinned binary (checksum), render, `-t` validate, unit install, retires legacy `usque-warp-socks.service`, **restarts if already running** |
+| `ipv6-forwarding.conf` | sysctl.d sidecar: `net.ipv6.conf.all.forwarding=1` for Tailscale exit-node IPv6 transit (ADR-015) |
 | `mihomo.service` | systemd unit template (installs to `/etc/systemd/system/mihomo.service`) |
 | `probe-mihomo.sh` | Post-enable verification matrix (TUN, Proton, native MASQUE, UDP, `cloudflared`, `ts-sni-relay`) |
 
@@ -96,3 +103,5 @@ sudo systemctl disable --now mihomo.service
   bridge networks — host→container traffic must never enter the TUN.
 - Rule order is priority: physical/Tailscale guards first, AI/Google/
   Spotify next, free-US porn/torrent signals, `MATCH` last.
+- IPv6 guards mirror the IPv4 ones: the Tailscale ULA rule sits before
+  `SRC-PORT,443`, and private/link-local v6 exits `via-physical`.

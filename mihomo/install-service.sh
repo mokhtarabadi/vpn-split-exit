@@ -80,6 +80,13 @@ fi
   && echo "Config test: OK" \
   || { echo "ERROR: rendered config failed mihomo -t; aborting install." >&2; exit 1; }
 
+# IPv6 forwarding for exit-node transit (ADR-015): peer v6 traffic arrives on
+# tailscale0 and the kernel must forward it into mihomo0. Persist via a
+# sysctl.d sidecar and apply now (idempotent; Tailscale requires the same).
+install -m 0644 "$SCRIPT_DIR/ipv6-forwarding.conf" /etc/sysctl.d/90-mihomo-ipv6-forwarding.conf
+sysctl -q -p /etc/sysctl.d/90-mihomo-ipv6-forwarding.conf
+echo "IPv6 forwarding: net.ipv6.conf.all.forwarding=$(sysctl -n net.ipv6.conf.all.forwarding)"
+
 install -m 0644 "$SCRIPT_DIR/mihomo.service" /etc/systemd/system/mihomo.service
 systemctl daemon-reload
 echo "Unit installed: /etc/systemd/system/mihomo.service"

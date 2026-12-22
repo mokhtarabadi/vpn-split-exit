@@ -31,6 +31,8 @@
 - Task 09 (`mihomo/` porn routing gap, ADR-013): explicit `DOMAIN-SUFFIX` overrides for sites missing from the `category-porn` set (`onlyfans.com`, `fansly.com`, `fux.com`) routed via `via-free-us`; documented ECH/DoH sniffing limits (ECH unsniffable → WARP by design; DoH alone does not break routing when SNI is present).
 - Task 10 (`mihomo/` free exit, ADR-014): renamed `free-us` / `via-free-us` to `free-nl` / `via-free-nl` and pointed the provider at `output/country/NL/clash-0001.yaml` with no type filter (ss, vless, vmess, trojan, hysteria2). `FREE_NL_ENABLED` / `FREE_NL_URL` replace the US env gates. The renderer rejects the retired `FREE_US_*` variables and rejects a `FREE_NL_URL` that is not a plain http(s) URL. Install deletes `/etc/mihomo/providers/free-us.yaml` after `mihomo` restarts or starts and is active, or when `mihomo` is confirmed inactive. The probe requires HTTP 404 for a disabled `via-free-nl` group and fails if the retired US group, provider, or cache remains. Proton WireGuard and WARP MASQUE are unchanged.
 
+- IPv6 hardening (ADR-015): `mihomo/ipv6-forwarding.conf` installed to `/etc/sysctl.d/90-mihomo-ipv6-forwarding.conf` for Tailscale exit-node v6 transit; `IP-CIDR6` guards for the Tailscale ULA and private v6 in the renderer/example; probe assertions for `ip -6 rule 9000`, the table-2022 v6 default route, forwarding, a US IPv6 AI exit, and a v6-only WARP egress.
+
 ### Changed
 
 - Architecture: kernel WireGuard tunnels retired on the host (raw direct pre-step); one Mihomo userspace process now performs all routing, including Tailscale exit-node transit.
@@ -42,6 +44,8 @@
 - Task 06 (`ts-relay/clients/mihomo-tailscale.yaml`): collapsed `192.200.0.101/32..109/32` into `192.200.0.0/24` and routed `+.tailscale.com` DNS to direct Iranian UDP servers to prevent `ts://tailscale` bootstrap deadlocks (`ADR-003`).
 - Task 06 docs sync: updated `mihomo/`, `ts-relay/`, `README.md`, and `AGENTS.md` to match the single-process Mihomo + unprivileged `ts-sni-relay` topology.
 - Task 07 (`mihomo/` DNS): switched server DNS from `fake-ip` to `redir-host` with Cloudflare DoH (`1.1.1.1`/`1.0.0.1`) and `cache-algorithm: arc` (`ADR-011`), unblocking SSRF-guarded tools like `blowsh`; added real public IPv4/IPv6 DNS assertions to `mihomo/probe-mihomo.sh`.
+
+- `ts-relay/clients/mihomo-tailscale.yaml`: DNS listener moved from `0.0.0.0:1053` to dual-stack `[::]:1053`, `ip-version: dual` made explicit on the Tailscale outbound, and the IPv6 note now names the Android app toggle / `SKIP_SYSTEM_IPV6_CHECK=1` requirement.
 
 ### Removed
 

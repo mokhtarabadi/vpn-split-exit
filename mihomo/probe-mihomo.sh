@@ -17,6 +17,8 @@ if ip link show dev mihomo0 >/dev/null 2>&1; then pass "TUN interface mihomo0 ex
 addr_now="$(ip -o addr show dev mihomo0 2>/dev/null || true)"
 if printf '%s' "$addr_now" | grep -q 'inet6'; then pass "TUN IPv6 address present"; else fail "TUN IPv6 address missing"; fi
 if ip rule show | grep -q '9000:'; then pass "auto-route rule 9000 present"; else fail "no ip rule 9000 found — TUN capture inactive (check ip rule show)"; fi
+if ip -6 rule show | grep -q '9000:'; then pass "auto-route IPv6 rule 9000 present"; else fail "no IPv6 ip rule 9000 found — TUN IPv6 capture inactive (check ip -6 rule show)"; fi
+if ip -6 route show table 2022 2>/dev/null | grep -q '^default'; then pass "IPv6 default route in table 2022"; else fail "no IPv6 default route in table 2022"; fi
 
 echo "== Kernel coexistence (must be absent) =="
 if [ "$(systemctl is-active wg-quick@proton.service 2>/dev/null)" = "active" ]; then fail "wg-quick@proton active: duplicate Proton key (full-switch forbids it)"; else pass "kernel proton unit inactive"; fi
@@ -194,9 +196,16 @@ else
 fi
 
 echo "== IPv6 =="
+_fwd6="$(sysctl -n net.ipv6.conf.all.forwarding 2>/dev/null || true)"
+if [ "$_fwd6" = "1" ]; then pass "IPv6 forwarding enabled (exit-node transit)"; else fail "IPv6 forwarding disabled (net.ipv6.conf.all.forwarding=${_fwd6:-unreadable})"; fi
 curl -6 -sk -m 15 https://www.cloudflare.com/cdn-cgi/trace 2>/dev/null | grep -q '^warp=on' && pass "IPv6 default egress warp=on" || fail "IPv6 default egress broken"
+_v6only="$(curl -6 -sk -m 20 https://ipv6.icanhazip.com 2>/dev/null || true)"
+if printf '%s' "$_v6only" | grep -q ':'; then pass "IPv6-only egress works (icanhazip -> $_v6only)"; else fail "IPv6-only egress failed (got '${_v6only:-empty}')"; fi
 CODE6="$(curl -6 -sk -m 15 -o /dev/null -w '%{http_code}' https://gemini.google.com/ 2>/dev/null || echo ERR)"
 case "$CODE6" in 200|301|302) pass "IPv6 Google reachable via-proton (HTTP $CODE6)";; *) fail "IPv6 Google check failed (HTTP $CODE6)";; esac
+_trace6="$(curl -6 -sk -m 20 https://chatgpt.com/cdn-cgi/trace 2>/dev/null || true)"
+_loc6="$(printf '%s\n' "$_trace6" | sed -n 's/^loc=//p' | head -1)"
+if [ "$_loc6" = "US" ]; then pass "IPv6 AI exit via-proton (chatgpt.com loc=US)"; else fail "IPv6 AI exit not US (chatgpt.com loc=${_loc6:-unreachable})"; fi
 
 echo "== Container transit + UID exclusions =="
 rules_now="$(ip rule show)"

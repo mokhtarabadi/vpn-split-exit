@@ -298,3 +298,16 @@ ships a release containing the fix, then pin that release instead.
 - `via-proton` (`type: wireguard`) and `via-warp` (`type: masque`) are unchanged.
 
 **Consequences:** Porn-category and torrent-signal traffic egresses through Netherlands free nodes of every type in that clash file. Proton and WARP are untouched. Rollback: set `FREE_NL_URL` back to the US clash URL and re-run install, or set `FREE_NL_ENABLED=0`.
+
+## ADR-015 (2026-12-22): IPv6 hardening for exit-node transit
+
+**Status:** Accepted.
+
+**Context:** The IPv6 flag set (ADR-002/011) brought up the TUN v6 address and AAAA DNS, but three gaps remained: (1) the repo never managed `net.ipv6.conf.all.forwarding` (it is currently 1 on this host but not guaranteed across rebuilds or boots), which Tailscale's exit-node setup requires for forwarded v6 transit (host-local `curl -6` does not exercise the kernel forward path); (2) the probe asserted only the IPv4 auto-route rule (`ip rule show` is inet-only) and never checked the v6 default route in table 2022; (3) the rules had no v6 counterparts for the Tailscale ULA (`fd7a:115c:a1e0::/48`) or for loopback/link-local/ULA, so v6 peers and private destinations fell through to `MATCH,via-warp`.
+
+**Decision:**
+- Ship `mihomo/ipv6-forwarding.conf`; `install-service.sh` installs it as `/etc/sysctl.d/90-mihomo-ipv6-forwarding.conf` and applies it with `sysctl -q -p` (idempotent).
+- Add `IP-CIDR6,fd7a:115c:a1e0::/48,via-tailscale,no-resolve` immediately after the `100.64.0.0/10` rule and before `SRC-PORT,443` (mirrors ADR-004 ordering); add `::1/128`, `fe80::/10`, and `fc00::/7` via `via-physical` after the Tailscale rule.
+- `probe-mihomo.sh` asserts `ip -6 rule 9000`, the v6 default route in table 2022, `net.ipv6.conf.all.forwarding=1`, a US exit over IPv6 for `chatgpt.com` (via-proton), and a v6-only destination (`ipv6.icanhazip.com`) reachable through WARP.
+
+**Consequences:** IPv6 exit-node transit works after install, and the probe fails if v6 capture or forwarding regresses. Enabling forwarding stops Router Advertisement processing on interfaces that accept RAs (tailscale/tailscale#6826); `ens3` has no global IPv6 here, so nothing is lost. Rollback: remove the sysctl drop-in and the v6 rule lines, then re-render and re-install.

@@ -8,6 +8,7 @@
 >
 > IPv6: enabled in `mihomo-tailscale.yaml` (`ipv6: true`, `dns.ipv6: true`, `fake-ip-range6`, TUN `inet6-address` + `::/0` route) because the Tailscale exit node carries v4+v6 end-to-end. On v4-only LANs/carriers, Mihomo disables the TUN v6 address at startup (`Meta([198.18.0.0/30],[])`) unless forced on:
 > `sudo SKIP_SYSTEM_IPV6_CHECK=1 ./mihomo -f mihomo-tailscale.yaml`
+> On Android, the Mihomo app's own IPv6 toggle (default off) must also be enabled; the YAML cannot override the VpnService interface settings.
 > Healthy log line: `Meta([198.18.0.0/30],[fdfe:dcba:9876::1])`.
 
 ## Workspace Files
