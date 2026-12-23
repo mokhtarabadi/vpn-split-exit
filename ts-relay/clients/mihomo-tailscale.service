@@ -1,0 +1,24 @@
+[Unit]
+Description=Mihomo client - Tailscale split exit (Iran-optimized)
+# This client owns the default route via TUN. Never run it on the exit-node
+# host: systemd will stop mihomo.service if this unit starts (and vice versa).
+Conflicts=mihomo.service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Required on v4-only hosts: Mihomo otherwise drops the TUN v6 address and
+# fake-ip-range6 at startup (see ts-relay/SETUP.md).
+Environment=SKIP_SYSTEM_IPV6_CHECK=1
+WorkingDirectory=/etc/mihomo-client
+ExecStartPre=/usr/local/bin/mihomo -t -d /etc/mihomo-client -f /etc/mihomo-client/config.yaml
+ExecStart=/usr/local/bin/mihomo -d /etc/mihomo-client -f /etc/mihomo-client/config.yaml
+Restart=on-failure
+RestartSec=5s
+AmbientCapabilities=CAP_NET_ADMIN CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_BIND_SERVICE
+LimitNOFILE=1048576
+
+[Install]
+WantedBy=multi-user.target

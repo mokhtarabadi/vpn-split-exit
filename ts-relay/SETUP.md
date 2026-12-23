@@ -57,3 +57,20 @@ Because `tsnet` inside Mihomo uses the phone's OS DNS (`/system/etc/hosts`), poi
 - **Exclusions (`route-exclude-address`):** Iranian DNS IPs, `192.200.0.0/24` (Tailscale control-plane), and `194.76.154.73/32` (SNI forwarder).
 - **Iran DNS optimization:** `enhanced-mode: fake-ip`, `respect-rules: true`, `use-system-hosts: false`, Iranian UDP DNS (`178.22.122.100`, `185.51.200.2`) for `default-nameserver`, `direct-nameserver`, `nameserver`, `rule-set:ir`, and `+.tailscale.com` (prevents `ts://tailscale` bootstrap deadlock), while `+.ts.net` uses `ts://tailscale`.
 - **Rules:** Iranian DNS direct -> `private` direct -> `category-ads-all` reject -> `ir` / `ircidr` direct -> `MATCH,tailscale`.
+
+## 4. Client as a systemd service (Linux, optional)
+
+For a Linux client that should run `clients/mihomo-tailscale.yaml` continuously. Do **not** run this on the exit-node host: the unit declares `Conflicts=mihomo.service`, and two full-tunnel TUNs cannot share a host.
+
+```bash
+sudo bash ts-relay/clients/install-client-service.sh
+# first run installs /etc/mihomo-client/config.yaml and stops at the placeholder
+sudoedit /etc/mihomo-client/config.yaml   # replace tskey-auth-xxxx and set exit-node
+sudo bash ts-relay/clients/install-client-service.sh
+sudo systemctl enable --now mihomo-tailscale.service
+```
+
+- The unit sets `SKIP_SYSTEM_IPV6_CHECK=1`, so the TUN v6 address and `fake-ip-range6` survive on v4-only hosts.
+- The installer never overwrites an existing `/etc/mihomo-client/config.yaml` (it holds the auth key and tsnet state).
+- Validate-only unless you pass `ENABLE_MIHOMO_CLIENT=1`.
+- Rollback: `sudo systemctl disable --now mihomo-tailscale.service`.

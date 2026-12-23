@@ -33,6 +33,8 @@
 
 - IPv6 hardening (ADR-015): `mihomo/ipv6-forwarding.conf` installed to `/etc/sysctl.d/90-mihomo-ipv6-forwarding.conf` for Tailscale exit-node v6 transit; `IP-CIDR6` guards for the Tailscale ULA and private v6 in the renderer/example; probe assertions for `ip -6 rule 9000`, the table-2022 v6 default route, forwarding, a US IPv6 AI exit, and a v6-only WARP egress.
 
+- `ts-relay/clients/`: optional systemd unit + installer for running the Tailscale client config on a Linux host (`mihomo-tailscale.service`, `install-client-service.sh`; repo-only, validate-only by default, conflicts with the exit-node unit).
+
 ### Changed
 
 - Architecture: kernel WireGuard tunnels retired on the host (raw direct pre-step); one Mihomo userspace process now performs all routing, including Tailscale exit-node transit.

@@ -26,3 +26,10 @@
   - Fix `clients/mihomo-tailscale.yaml` to exclude `192.200.0.0/24` and resolve `+.tailscale.com` via direct Iranian UDP DNS (`178.22.122.100`, `185.51.200.2`) to prevent `ts://tailscale` bootstrap deadlocks.
 - **Consequences:** Single-slice Tailscale SNI relay with least-privilege isolation and zero unused Xray artifacts.
 - **Rollback:** `sudo systemctl disable --now ts-sni-relay.service`.
+
+## [2026-12-23] ADR-004: Optional systemd unit for the Tailscale client config
+
+- **Context:** `clients/mihomo-tailscale.yaml` was phone-only. Linux users who want the same split-exit client had no governed unit and were left to ad-hoc `mihomo -f` runs: no restart policy, no `SKIP_SYSTEM_IPV6_CHECK=1`, no config validation.
+- **Decision:** Add `clients/mihomo-tailscale.service` and `clients/install-client-service.sh`. The unit runs from `/etc/mihomo-client`, sets `SKIP_SYSTEM_IPV6_CHECK=1`, validates via `ExecStartPre=mihomo -t`, and declares `Conflicts=mihomo.service` so a full-tunnel client can never share a host with the exit-node unit. The installer keeps an existing `/etc/mihomo-client/config.yaml` (auth key + tsnet state), refuses the `tskey-auth-xxxx` placeholder, and is validate-only unless `ENABLE_MIHOMO_CLIENT=1`. Nothing is deployed by adding these files to the repo.
+- **Consequences:** Linux users get a reproducible client service; the unit is explicitly not for the exit-node host and not for phones (the Android app owns its VpnService). The repo stays the source of truth and no host state changes on checkout.
+- **Rollback:** `sudo systemctl disable --now mihomo-tailscale.service` and remove the unit; `/etc/mihomo-client` (config, tsnet state) can be deleted separately.
