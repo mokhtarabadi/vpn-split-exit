@@ -51,19 +51,18 @@ the complete flag set is mandatory (see DECISIONS ADR-002 and ADR-011):
 - top-level `ipv6: true`
 - `tun.inet6-address: [fdfe:dcba:9876::1/126]`
 - unit env `SKIP_SYSTEM_IPV6_CHECK=1`
-- `dns.ipv6: true` (`enhanced-mode: redir-host`)
+- `dns.ipv6: true` and `dns.ipv6-timeout: 300` (`enhanced-mode: redir-host`); A and AAAA are both requested, and the combined lookup waits 300ms for AAAA
 - kernel `net.ipv6.conf.all.forwarding=1` via `mihomo/ipv6-forwarding.conf`
   installed to `/etc/sysctl.d/90-mihomo-ipv6-forwarding.conf` (exit-node
   transit; Tailscale's own exit-node setup requires it, ADR-015)
 - IPv6 mirror guards in `rules`: Tailscale ULA `fd7a:115c:a1e0::/48` exits
   `via-tailscale` before `SRC-PORT,443`; `::1/128`, `fe80::/10`, and
   `fc00::/7` exit `via-physical`
-- `ip-version: ipv6-prefer` on every outbound we control (`via-proton`,
+- `ip-version: dual` on every outbound we control (`via-proton`,
   `via-warp`, `via-physical`, `via-tailscale`, the `free-nl` provider
-  override, and the client's `tailscale` outbound): v6 is primary with a
-  300ms v4 fallback. `dual` races both families and usually wins with
-  IPv4, which is why Google's IPv6 test saw IPv4 while IPv6-only
-  endpoints worked (ADR-016).
+  override, and the client's `tailscale` outbound). Both families stay
+  available. The dial race picks the path. IPv6-only destinations still
+  use IPv6, and the probe still requires `curl -6` to succeed (ADR-017).
 
 ## Files
 

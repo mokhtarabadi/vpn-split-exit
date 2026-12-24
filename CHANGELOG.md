@@ -50,6 +50,8 @@
 - `ts-relay/clients/mihomo-tailscale.yaml`: DNS listener moved from `0.0.0.0:1053` to dual-stack `[::]:1053`, `ip-version: dual` made explicit on the Tailscale outbound, and the IPv6 note now names the Android app toggle / `SKIP_SYSTEM_IPV6_CHECK=1` requirement.
 
 - IPv6 preference (ADR-016): `ip-version: ipv6-prefer` on every outbound we control (client `tailscale`; server `via-proton`, `via-warp`, `via-physical`, `via-tailscale`, and the `free-nl` provider override); `dual` races families and usually picks IPv4. The probe now asserts that the AI and default egress report IPv6 without forcing `curl -6`.
+- Dual-stack dial (ADR-017): those same outbounds use `ip-version: dual`. Full IPv6 support stays on. The probe still requires forced IPv6 egress, and a plain request may report IPv4 or IPv6.
+- Client DNS and direct path (`ts-relay/` ADR-005): foreign lookups use Cloudflare DoH over IPv4 and IPv6 through `#tailscale`; Iranian bootstrap and DIRECT lookups stay on the Iranian UDP resolvers; `rule-set:ir` returns real addresses; client direct rules use outbound `direct` with `ip-version: dual`. Server and client DNS set `ipv6-timeout: 300` so AAAA is not dropped after the default 100ms wait.
 
 ### Removed
 

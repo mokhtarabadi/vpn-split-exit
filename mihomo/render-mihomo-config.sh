@@ -199,7 +199,7 @@ proxy-providers:
     proxy: DIRECT
     override:
       skip-cert-verify: false
-      ip-version: ipv6-prefer
+      ip-version: dual
     health-check:
       enable: true
       url: https://www.gstatic.com/generate_204
@@ -286,6 +286,7 @@ sniffer:
 dns:
   enable: true
   ipv6: true
+  ipv6-timeout: 300
   cache-algorithm: arc
   enhanced-mode: redir-host
   default-nameserver: [1.1.1.1, 1.0.0.1]
@@ -307,7 +308,7 @@ proxies:
     ip: $P_IP4
     ipv6: $P_IP6
     udp: true
-    ip-version: ipv6-prefer   # v6 primary (300ms v4 fallback) so dual-stack destinations keep Proton IPv6
+    ip-version: dual   # both families stay eligible; the first successful dial wins
     mtu: $P_MTU
     persistent-keepalive: 25
     peers:
@@ -326,9 +327,9 @@ proxies:
     ipv6: $W_IP6
     mtu: $W_MTU
     udp: true
-    ip-version: ipv6-prefer
-  - {name: via-physical, type: direct, interface-name: $PHYS_IFACE, ip-version: ipv6-prefer}
-  - {name: via-tailscale, type: direct, interface-name: $TS_IFACE, ip-version: ipv6-prefer}
+    ip-version: dual
+  - {name: via-physical, type: direct, interface-name: $PHYS_IFACE, ip-version: dual}
+  - {name: via-tailscale, type: direct, interface-name: $TS_IFACE, ip-version: dual}
 $free_nl_block
 rule-providers:
   openai:

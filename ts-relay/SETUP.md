@@ -55,7 +55,8 @@ Because `tsnet` inside Mihomo uses the phone's OS DNS (`/system/etc/hosts`), poi
 
 - **TUN + IPv6:** `stack: mixed`, `auto-route: true`, `strict-route: true`, `mtu: 9000`, `route-address: [0.0.0.0/1, 128.0.0.0/1, ::/0]`.
 - **Exclusions (`route-exclude-address`):** Iranian DNS IPs, `192.200.0.0/24` (Tailscale control-plane), and `194.76.154.73/32` (SNI forwarder).
-- **Iran DNS optimization:** `enhanced-mode: fake-ip`, `respect-rules: true`, `use-system-hosts: false`, Iranian UDP DNS (`178.22.122.100`, `185.51.200.2`) for `default-nameserver`, `direct-nameserver`, `nameserver`, `rule-set:ir`, and `+.tailscale.com` (prevents `ts://tailscale` bootstrap deadlock), while `+.ts.net` uses `ts://tailscale`.
+- **Iran DNS optimization:** `enhanced-mode: fake-ip`, `dns.ipv6: true`, `ipv6-timeout: 300`, `respect-rules: true`, `use-system-hosts: false`. Iranian UDP DNS (`178.22.122.100`, `185.51.200.2`) stays on `default-nameserver`, `direct-nameserver`, `proxy-server-nameserver`, `rule-set:ir`, and `+.tailscale.com`, so bootstrap and Iranian DIRECT answers stay local. Foreign `nameserver` queries use Cloudflare DoH over IPv4 and IPv6, pinned with `#tailscale`. `+.ts.net` uses `ts://tailscale`. `rule-set:ir` is also in `fake-ip-filter`, so Iranian DIRECT gets real A and AAAA.
+- **Direct outbound:** built-in `DIRECT` cannot be overridden (`proxy DIRECT is the duplicate name`). The client uses `direct` (`type: direct`, `ip-version: dual`) for Iranian and bootstrap traffic.
 - **Rules:** Iranian DNS direct -> `private` direct -> `category-ads-all` reject -> `ir` / `ircidr` direct -> `MATCH,tailscale`.
 
 ## 4. Client as a systemd service (Linux, optional)

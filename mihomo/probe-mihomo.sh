@@ -209,14 +209,16 @@ if [ "$_loc6" = "US" ]; then pass "IPv6 AI exit via-proton (chatgpt.com loc=US)"
 _trace6d="$(curl -sk -m 20 https://chatgpt.com/cdn-cgi/trace 2>/dev/null || true)"
 _ip6d="$(printf '%s\n' "$_trace6d" | sed -n 's/^ip=//p' | head -1)"
 case "$_ip6d" in
-  *:*) pass "AI egress prefers IPv6 ($_ip6d)";;
-  *) fail "AI egress chose IPv4 (${_ip6d:-unreachable})";;
+  *:*) pass "AI egress dual-stack, IPv6 ($_ip6d)";;
+  *.*.*.*) pass "AI egress dual-stack, IPv4 ($_ip6d)";;
+  *) fail "AI egress unreachable (${_ip6d:-empty})";;
 esac
 _traceD="$(curl -sk -m 20 https://www.cloudflare.com/cdn-cgi/trace 2>/dev/null || true)"
 _ipD="$(printf '%s\n' "$_traceD" | sed -n 's/^ip=//p' | head -1)"
 case "$_ipD" in
-  *:*) pass "default egress prefers IPv6 ($_ipD)";;
-  *) fail "default egress chose IPv4 (${_ipD:-unreachable})";;
+  *:*) pass "default egress dual-stack, IPv6 ($_ipD)";;
+  *.*.*.*) pass "default egress dual-stack, IPv4 ($_ipD)";;
+  *) fail "default egress unreachable (${_ipD:-empty})";;
 esac
 
 echo "== Container transit + UID exclusions =="
