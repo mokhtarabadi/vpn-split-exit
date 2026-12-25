@@ -149,6 +149,14 @@ rule-providers:
     proxy: DIRECT
     path: ./rules/spotify.mrs
     url: https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/spotify.mrs
+  category-ads-all:
+    type: http
+    behavior: domain
+    format: mrs
+    interval: 86400
+    proxy: DIRECT
+    path: ./rules/category-ads-all.mrs
+    url: https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/category-ads-all.mrs
   category-porn:
     type: http
     behavior: domain
@@ -170,6 +178,7 @@ rules:
   - IP-CIDR6,::1/128,via-physical,no-resolve
   - IP-CIDR6,fe80::/10,via-physical,no-resolve
   - IP-CIDR6,fc00::/7,via-physical,no-resolve          # after the Tailscale /48 above
+  - RULE-SET,category-ads-all,REJECT
   - DOMAIN-SUFFIX,openai.com,via-proton
   - DOMAIN-SUFFIX,chatgpt.com,via-proton
   - DOMAIN-SUFFIX,anthropic.com,via-proton

@@ -195,6 +195,94 @@ else
   pass "retired cache /etc/mihomo/providers/free-us.yaml absent"
 fi
 
+echo "== Ads blocking (category-ads-all, ADR-018) =="
+# Validate ADS_BLOCK_ENABLED toggle before querying controller (mirrors FREE_NL_ENABLED).
+case "${ADS_BLOCK_ENABLED:-1}" in
+  0|1) ;;
+  *) echo "ERROR: ADS_BLOCK_ENABLED must be 0 or 1 (got '${ADS_BLOCK_ENABLED:-}')" >&2; exit 1 ;;
+esac
+_ads_reject_check() {
+  # Classify curl exit code and HTTP status for live REJECT proof:
+  # only genuine TCP/TLS reject codes (7, 35, 52, 55, 56) with HTTP 000 pass.
+  # DNS errors (rc=6) and timeouts (rc=28) fail explicitly so broken lookup or
+  # silent drops can never masquerade as an immediate Mihomo REJECT.
+  local rc="$1" http="$2"
+  case "${rc}:${http}" in
+    7:000|35:000|52:000|55:000|56:000)
+      pass "doubleclick.net rejected immediately (curl rc=$rc, HTTP $http)" ;;
+    6:*)
+      fail "doubleclick.net DNS resolution failed before REJECT test (curl rc=6)" ;;
+    28:*)
+      fail "doubleclick.net timed out after 5s instead of immediate REJECT (curl rc=28)" ;;
+    *)
+      fail "doubleclick.net was not rejected as expected (curl rc=$rc, HTTP ${http:-empty})" ;;
+  esac
+}
+_ads_prov_tmp="$(mktemp)"
+_ads_prov_code="$(curl -s -o "$_ads_prov_tmp" -w '%{http_code}' -m 5 http://127.0.0.1:9090/providers/rules || true)"
+if [ "${ADS_BLOCK_ENABLED:-1}" = "1" ]; then
+  # Fail closed on non-200, malformed, or non-dict JSON; require Domain + MrsRule + positive int ruleCount.
+  if [ "$_ads_prov_code" = "200" ]; then
+    if _ads_prov_info="$(python3 - "$_ads_prov_tmp" <<'PY'
+import json, sys
+try:
+    with open(sys.argv[1], "r", encoding="utf-8") as fh:
+        data = json.load(fh)
+except (OSError, ValueError):
+    raise SystemExit(2)
+providers = data.get("providers") if isinstance(data, dict) else None
+if not isinstance(providers, dict):
+    raise SystemExit(2)
+entry = providers.get("category-ads-all")
+if not isinstance(entry, dict):
+    raise SystemExit(1)
+behavior = entry.get("behavior", "")
+fmt = entry.get("format", "")
+count = entry.get("ruleCount")
+if behavior != "Domain" or fmt != "MrsRule" or isinstance(count, bool) or not isinstance(count, int) or count <= 0:
+    raise SystemExit(3)
+print(f"{behavior}:{fmt}:{count}")
+PY
+    )"; then
+      pass "category-ads-all rule-provider active ($_ads_prov_info)"
+    else
+      fail "category-ads-all rule-provider missing, empty, or invalid in /providers/rules"
+    fi
+  else
+    fail "category-ads-all rule-provider check failed (HTTP '${_ads_prov_code:-err}', expected 200)"
+  fi
+  # Live reject proof: doubleclick.net is verified in MetaCubeX category-ads-all
+  # (+.doubleclick.net) and must fail immediately before reaching via-proton or via-warp.
+  _ads_rc=0
+  _ads_http="$(curl -sk -m 5 -o /dev/null -w '%{http_code}' https://doubleclick.net/)" || _ads_rc=$?
+  _ads_reject_check "$_ads_rc" "$_ads_http"
+else
+  # Fail closed when disabled: require HTTP 200 confirming category-ads-all is absent.
+  if [ "$_ads_prov_code" = "200" ]; then
+    if python3 - "$_ads_prov_tmp" <<'PY'
+import json, sys
+try:
+    with open(sys.argv[1], "r", encoding="utf-8") as fh:
+        data = json.load(fh)
+except (OSError, ValueError):
+    raise SystemExit(2)
+providers = data.get("providers") if isinstance(data, dict) else None
+if not isinstance(providers, dict):
+    raise SystemExit(2)
+if "category-ads-all" in providers:
+    raise SystemExit(1)
+PY
+    then
+      pass "ADS_BLOCK_ENABLED=0: category-ads-all rule-provider absent from /providers/rules"
+    else
+      fail "ADS_BLOCK_ENABLED=0 but category-ads-all rule-provider still present or payload invalid"
+    fi
+  else
+    fail "ADS_BLOCK_ENABLED=0: /providers/rules check failed (HTTP '${_ads_prov_code:-err}', expected 200)"
+  fi
+fi
+rm -f "$_ads_prov_tmp"
+
 echo "== IPv6 =="
 _fwd6="$(sysctl -n net.ipv6.conf.all.forwarding 2>/dev/null || true)"
 if [ "$_fwd6" = "1" ]; then pass "IPv6 forwarding enabled (exit-node transit)"; else fail "IPv6 forwarding disabled (net.ipv6.conf.all.forwarding=${_fwd6:-unreadable})"; fi

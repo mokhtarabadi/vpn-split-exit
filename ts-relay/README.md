@@ -5,7 +5,7 @@ TLS SNI relay for `*.tailscale.com` plus the phone-side Tailscale Mihomo client 
 ## Duties
 
 - `ts-sni-relay.py` + `ts-sni-relay.service` + `install.sh`: hardened dual-stack SNI relay on `:443` running as unprivileged user `ts-relay` (`CAP_NET_BIND_SERVICE`, no TLS termination, strict `*.tailscale.com` validation; reply-path routing owned by Mihomo `SRC-PORT,443,via-physical`, ADR-003).
-- `clients/mihomo-tailscale.yaml`: phone-side Mihomo config routing foreign traffic via the Tailscale exit-node and bypassing Iranian traffic through outbound `direct` (`ip-version: dual`). Foreign DNS uses Cloudflare DoH through `#tailscale`; Iranian DNS stays on the local UDP resolvers (ADR-005).
+- `clients/mihomo-tailscale.yaml`: phone-side Mihomo config routing foreign traffic via the Tailscale exit-node, rejecting Persian and global ads via `Chocolate4U/Iran-clash-rules` `category-ads-all` ahead of Iranian direct rules (ADR-006), and bypassing Iranian traffic through outbound `direct` (`ip-version: dual`). Foreign DNS uses Cloudflare DoH through `#tailscale`; Iranian DNS stays on the local UDP resolvers (ADR-005).
 - `clients/mihomo-tailscale.service` + `clients/install-client-service.sh`: optional systemd unit/installer for running that client config on a Linux host (repo-only; not for the exit-node host or phones).
 - `SETUP.md`: reproducible setup guide for the relay, phone hosts (`bindhosts`), and client config.
 
@@ -19,7 +19,7 @@ TLS SNI relay for `*.tailscale.com` plus the phone-side Tailscale Mihomo client 
 - `clients/install-client-service.sh` — root install to `/etc/mihomo-client`: keeps an existing config/secrets, refuses the auth-key placeholder, validates with `mihomo -t`, validate-only unless `ENABLE_MIHOMO_CLIENT=1`.
 - `clients/ruleset/.gitkeep` — rule-provider cache dir (downloaded at runtime, never committed).
 - `SETUP.md` — setup guide (this layout).
-- `DECISIONS.md` — ADR-001 import, ADR-002 scope split, ADR-003 unprivileged relay hardening & Xray cleanup.
+- `DECISIONS.md` — ADR-001 import, ADR-002 scope split, ADR-003 unprivileged relay hardening & Xray cleanup, ADR-004 optional Linux client service, ADR-005 dual-stack client DNS, ADR-006 client ad-blocking verification.
 
 ## Key Risks & Invariants
 

@@ -23,6 +23,7 @@ Mihomo decides every route and transports both tunnels in one process.
 
 | Traffic | Exit | Mechanism |
 |---|---|---|
+| Ads & trackers | REJECT (immediate) | RULE-SET provider category-ads-all (MetaCubeX .mrs) after physical/Tailscale/private guards and before AI/Google/Spotify; disable with ADS_BLOCK_ENABLED=0 (ADR-018) |
 | AI services (OpenAI/ChatGPT, Anthropic/Claude, Gemini) | Proton US via WireGuard outbound `via-proton` | inline suffixes + RULE-SET providers `openai`, `anthropic`, `google` |
 | Google services | Proton | RULE-SET `google` + `GEOIP,google,no-resolve` belt-and-braces |
 | Spotify | Proton | inline suffixes + RULE-SET `spotify` |
@@ -106,7 +107,6 @@ sudo systemctl disable --now mihomo.service
   TUN table (loop avoidance, ADR-006/010).
 - `route-exclude-address` always contains the physical subnet and Docker
   bridge networks — host→container traffic must never enter the TUN.
-- Rule order is priority: physical/Tailscale guards first, AI/Google/
-  Spotify next, free-US porn/torrent signals, `MATCH` last.
+- Rule order is priority: physical/Tailscale/private guards first, category-ads-all REJECT second, AI/Google/Spotify third, free-NL porn/torrent signals fourth, MATCH last.
 - IPv6 guards mirror the IPv4 ones: the Tailscale ULA rule sits before
   `SRC-PORT,443`, and private/link-local v6 exits `via-physical`.

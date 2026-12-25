@@ -331,3 +331,18 @@ ships a release containing the fix, then pin that release instead.
 **Decision:** Set `ip-version: dual` on the same outbounds ADR-016 covered: client `tailscale`; server `via-proton`, `via-warp`, `via-physical`, and `via-tailscale`; and the `free-nl` provider override. Built-in `DIRECT` is already dual-stack. In Mihomo, `dual` starts both families and keeps the first successful connection. UDP resolution still returns an IPv4 address when an A record exists. Server DNS sets `ipv6-timeout: 300` so the combined A/AAAA lookup waits for AAAA instead of the 100ms default.
 
 **Consequences:** IPv6 remains usable. `curl -6` to WARP, Google, and an IPv6-only host must still succeed. A plain request may exit on IPv4 or IPv6. The probe accepts either family on plain requests and still fails if forced IPv6 egress breaks. Re-render and re-install to apply this on the host. Rollback: set those `ip-version` lines back to `ipv6-prefer`.
+
+## ADR-018 (2026-12-25): Server-side ad blocking via MetaCubeX category-ads-all.mrs
+
+**Status:** Accepted (Manager-approved Option O1).
+
+**Context:** `mihomo/render-mihomo-config.sh` had no ad-blocking rule-provider or `REJECT` rule, whereas the client config (`ts-relay/clients/mihomo-tailscale.yaml`) already blocked ads via `Chocolate4U/Iran-clash-rules`. Live verification on `2026-12-25` confirmed `MetaCubeX/meta-rules-dat` (`meta` branch, commit `d03eb1d`, daily build) serves `geo/geosite/category-ads-all.mrs` (8,341 bytes, 916 upstream v2fly rules) at HTTP 200 with canonical ad coverage (`+.doubleclick.net`, `+.googlesyndication.com`, `+.googleadservices.com`, `+.adservice.google.com`) and zero false positives across core AI, Google, Spotify, Tailscale, Cloudflare, and `free-nl` domains (only three Spotify ad/event tracker subdomains overlap `spotify.com`/`scdn.co`). Official Mihomo docs confirm `REJECT` intercepts outbound traffic immediately while `REJECT-DROP` silently drops requests; rule-level `REJECT` avoids coupling `redir-host` DNS (`ADR-011`) to `rcode://` policies.
+
+**Decision:**
+- Add `ADS_BLOCK_ENABLED` (default `1`, validated `0|1`) to `mihomo/render-mihomo-config.sh` mirroring `FREE_NL_ENABLED`.
+- Emit `category-ads-all` (`type: http`, `behavior: domain`, `format: mrs`, `interval: 86400`, `proxy: DIRECT`, `path: ./rules/category-ads-all.mrs`, `url: https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/category-ads-all.mrs`) matching the five existing `MetaCubeX` `.mrs` providers.
+- Place `- RULE-SET,category-ads-all,REJECT` immediately after the physical, Tailscale, and private IPv4/IPv6 guards (`IP-CIDR6,fc00::/7,via-physical,no-resolve`) and before AI/Google/Spotify (`DOMAIN-SUFFIX,openai.com,via-proton`), `free-nl`, and `MATCH,via-warp` so Google and Spotify ads are rejected rather than routed to `via-proton` while infrastructure guards stay untouchable.
+- Mirror the enabled shape in `mihomo/config.example.yaml` and add controller `/providers/rules` (`Domain`, `MrsRule`, `ruleCount > 0`) plus live `doubleclick.net` immediate-reject assertions (and `ADS_BLOCK_ENABLED=0` absence check) to `mihomo/probe-mihomo.sh`.
+
+**Consequences:** Host processes, Docker containers, and Tailscale exit-node transit gain lightweight, low-false-positive ad blocking without touching `via-proton`, `via-warp`, `via-free-nl`, IPv6, or `redir-host` DNS. Live apply requires Manager-run `sudo bash mihomo/install-service.sh` and `bash mihomo/probe-mihomo.sh`. Rollback: `sudo ADS_BLOCK_ENABLED=0 bash mihomo/install-service.sh`, or revert the commit and re-run `install-service.sh`.
+
