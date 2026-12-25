@@ -108,6 +108,12 @@ install -m 0644 "$SCRIPT_DIR/ipv6-forwarding.conf" /etc/sysctl.d/90-mihomo-ipv6-
 sysctl -q -p /etc/sysctl.d/90-mihomo-ipv6-forwarding.conf
 echo "IPv6 forwarding: net.ipv6.conf.all.forwarding=$(sysctl -n net.ipv6.conf.all.forwarding)"
 
+# Install ADR-022 Tailscale exit-node DNS lifecycle hook (validate-only safe:
+# the hook runs only when mihomo.service starts, restarts, or stops).
+install -d -m 0755 /usr/local/libexec
+install -m 0755 "$SCRIPT_DIR/tailscale-dns-hook.sh" /usr/local/libexec/mihomo-tailscale-dns.sh
+echo "Hook installed: /usr/local/libexec/mihomo-tailscale-dns.sh"
+
 install -m 0644 "$SCRIPT_DIR/mihomo.service" /etc/systemd/system/mihomo.service
 systemctl daemon-reload
 echo "Unit installed: /etc/systemd/system/mihomo.service"

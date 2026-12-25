@@ -388,15 +388,20 @@ sniffer:
   enable: false
 SNIFFER_OFF_EOF
   fi
-  # ADR-021 (updating ADR-020): tunnel server DNS through each preset's active
-  # exit so DNS geolocation matches data egress across all four presets while
-  # preserving redir-host, ARC cache, and full dual-stack IPv4+IPv6 support.
-  # Bootstrap/provider DNS stays direct [1.1.1.1, 1.0.0.1] (zero 8.8.8.8) so
-  # tunnel startup and DIRECT provider fetches never deadlock.
+  # ADR-021/022: tunnel server DNS through each preset's active exit so DNS
+  # geolocation matches data egress across all four presets while preserving
+  # redir-host, ARC cache, and full dual-stack IPv4+IPv6 support.
+  # Local listener 198.19.0.1:53 on lo (prepared by tailscale-dns-hook.sh)
+  # lets VPS tailscaled forward exit-node DNS into Mihomo via kernel table
+  # local (priority 0, ahead of Tailscale rule 5210 fwmark 0x80000) without
+  # exposing port 53 on public ens3 or triggering publicdns.go DoH upgrades.
+  # Bootstrap, provider, and Tailscale control-plane DNS stay direct
+  # [1.1.1.1, 1.0.0.1] (zero 8.8.8.8) so tunnel startup never deadlocks.
   cat <<YAML_EOF
 
 dns:
   enable: true
+  listen: 198.19.0.1:53
   ipv6: true
   ipv6-timeout: 300
   cache-algorithm: arc
@@ -404,6 +409,8 @@ dns:
   default-nameserver: [1.1.1.1, 1.0.0.1]
   nameserver-policy:
     '+.ts.net': '100.100.100.100'
+    '+.tailscale.com': [1.1.1.1, 1.0.0.1]
+    '+.tailscale.io': [1.1.1.1, 1.0.0.1]
 YAML_EOF
   # In full and split presets, resolve Proton-routed AI, Google, and Spotify
   # domains via #via-proton so their DNS matches their US Proton exit (ADR-021).

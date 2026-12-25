@@ -388,3 +388,21 @@ ships a release containing the fix, then pin that release instead.
 
 **Consequences:** BrowserLeaks DNS region matches the active exit on every preset (Cloudflare Los Angeles US on `proton`, Cloudflare FR on `warp`, per-exit aligned on `full`/`split`), ARC warm hits stay `0 ms`, and US CDN edges align with Proton LA egress. Trade-off: cold lookups in `PRESET=proton` add one FR-to-US WireGuard RTT (`~130–160 ms`). Apply live with `sudo PRESET=proton bash mihomo/install-service.sh` and `sudo PRESET=proton bash mihomo/probe-mihomo.sh`. Rollback: revert commit and re-run `install-service.sh`.
 
+## ADR-022 (2026-12-25): Route VPS tailscaled exit-node DNS through Mihomo local listener 198.19.0.1:53
+
+**Status:** Accepted (Manager-approved Option O1; complements ADR-021 across all four presets).
+
+**Context:** Even after deploying `PRESET=proton` with `ADR-021` tunnel-aligned DNS, BrowserLeaks continued showing Google Brussels (`2a00:1450:400c:c28::123`) and Cloudflare Paris (`2400:cb00:987:1024::ac40:b33e` / `::ac40:b30c`) alongside the FR VPS IP (`194.76.154.148` / `194.76.154.122`). Root-cause verification proved:
+- Mihomo's own DNS (`@1.1.1.1` / `/dns/query`) resolved cleanly via Proton US (`146.70.230.181`, `2400:cb00:1407:1024::6816:c2be`).
+- Both official Tailscale app clients and Mihomo `type: tailscale` clients (`adapter/outbound/tailscale.go` `DialContext` / `ResolveUDP` -> `lc.QueryDNS`) send exit-node DNS queries to VPS `tailscaled` (`100.100.100.100`).
+- VPS `tailscaled` read `/etc/resolv.pre-tailscale-backup.conf` (`1.1.1.1`, `8.8.8.8`), upgraded both to DoH TCP/443 (`net/dns/publicdns/publicdns.go`), and dialed them with `fwmark 0x80000/0xff0000` (matching `ip rule 5210: lookup main`), bypassing `mihomo0` and leaking directly out `ens3` (`194.76.154.73:34410 -> 8.8.8.8:443`, `194.76.154.73:54328 -> 1.1.1.1:443`).
+
+**Decision (Option O1):**
+- Bind Mihomo's local DNS listener to `listen: 198.19.0.1:53` on `lo` across all four presets and `mihomo/config.example.yaml`. `198.19.0.1` is non-loopback, absent from `publicdns.go`, routed via kernel table `local` (priority `0`, ahead of Tailscale rule `5210`), and never exposed on public `ens3`.
+- Add direct control-plane policies `'+.tailscale.com': [1.1.1.1, 1.0.0.1]` and `'+.tailscale.io': [1.1.1.1, 1.0.0.1]` so Tailscale control-plane bootstrap cannot deadlock if an upstream tunnel drops.
+- Ship `mihomo/tailscale-dns-hook.sh` (installed to `/usr/local/libexec/mihomo-tailscale-dns.sh` by `mihomo/install-service.sh`) and wire `After=network-online.target tailscaled.service` plus `ExecStartPre=+`/`ExecStartPost=+`/`ExecStopPost=+` (`prepare`/`enable`/`disable`) in `mihomo/mihomo.service`. The hook adds `198.19.0.1/32` to `lo`, saves `/etc/resolv.pre-tailscale-backup.conf` once to `/etc/mihomo/resolv.pre-tailscale.orig`, points `/etc/resolv.pre-tailscale-backup.conf` exclusively to `198.19.0.1`, bounces `tailscale set --accept-dns=false/true` without restarting `tailscaled` or dropping WireGuard sessions, and restores the original resolver on stop.
+- Extend `mihomo/probe-mihomo.sh` to enforce `listen: 198.19.0.1:53` and direct `+.tailscale.com`/`.io` in `_dns_tunnel_check`, reject wildcard `:53` listeners, verify `@198.19.0.1` and `@100.100.100.100` dual-stack `A`/`AAAA` answers, and reject physical VPS `/24` subnet or Google Brussels leaks in `_tailscale_dns_leak_check`.
+- Leave `ts-relay/` untouched (fixes both official Tailscale clients and Mihomo `tsnet` clients with zero phone reload).
+
+**Consequences:** Every exit-node DNS query from both official Tailscale clients and Mihomo `type: tailscale` clients now transits Mihomo's active preset tunnel with zero `194.76.154.0/24` or Google Brussels leak. Rollback: `sudo systemctl stop mihomo` automatically restores `/etc/mihomo/resolv.pre-tailscale.orig` and removes `198.19.0.1/32` from `lo`; reverting the commit and running `sudo PRESET=proton bash mihomo/install-service.sh` rolls back completely.
+

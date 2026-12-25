@@ -7,7 +7,7 @@
 Domain/SNI-based routing as the only routing brain. Kernel IP routing cannot
 express "AI services behind Cloudflare → Proton" without swallowing whole
 CDN ranges. Mihomo TUN intercepts host traffic, matches domains (redir-host
-real-IP DNS over tunnel-aligned UDP 1.1.1.1/1.0.0.1 (ADR-021) + TLS/QUIC/HTTP sniffing), and exits through:
+real-IP DNS over tunnel-aligned UDP 1.1.1.1/1.0.0.1 (ADR-021) + local listener `198.19.0.1:53` for VPS `tailscaled` exit-node DNS (ADR-022) + TLS/QUIC/HTTP sniffing), and exits through:
 
 - `via-proton` — native userspace WireGuard to Proton (US), keys from
   `/etc/wireguard/proton.conf` at render time.
@@ -85,7 +85,8 @@ the complete flag set is mandatory (see DECISIONS ADR-002 and ADR-011):
 | `render-mihomo-config.sh` | Generates `/etc/mihomo/config.yaml` from `PROTON_CONF` and `USQUE_CONF` (dummy fallback is preview-only; real render refuses dummy keys); auto-detects ens3 subnet + Docker bridges + `cloudflared` UID; `DRY_RUN=1` prints masked config; surfaces `mihomo -t` failure output |
 | `cloudflared-user.conf` | systemd drop-in: runs cloudflared as user `cloudflared` (UID excluded from TUN, ADR-008) |
 | `config.example.yaml` | Generated shape (static example, dummy keys only) |
-| `install-service.sh` | Root install: Mihomo pinned binary (checksum), render, `-t` validate, unit install, retires legacy `usque-warp-socks.service`, **restarts if already running** |
+| `install-service.sh` | Root install: Mihomo pinned binary (checksum), render, `-t` validate, installs `tailscale-dns-hook.sh` to `/usr/local/libexec/mihomo-tailscale-dns.sh` (ADR-022), unit install, retires legacy `usque-warp-socks.service`, **restarts if already running** |
+| `tailscale-dns-hook.sh` | Systemd lifecycle hook (`prepare`/`enable`/`disable`, ADR-022): binds `198.19.0.1/32` on `lo`, backs up original `/etc/resolv.pre-tailscale-backup.conf` to `/etc/mihomo/resolv.pre-tailscale.orig`, points VPS `tailscaled` exclusively to `198.19.0.1`, restores on stop |
 | `ipv6-forwarding.conf` | sysctl.d sidecar: `net.ipv6.conf.all.forwarding=1` for Tailscale exit-node IPv6 transit (ADR-015) |
 | `mihomo.service` | systemd unit template (installs to `/etc/systemd/system/mihomo.service`) |
 | `probe-mihomo.sh` | Post-enable verification matrix (TUN, Proton, native MASQUE, UDP, `cloudflared`, `ts-sni-relay`) |

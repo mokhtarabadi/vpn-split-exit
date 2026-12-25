@@ -45,6 +45,7 @@ sniffer:
 
 dns:
   enable: true
+  listen: 198.19.0.1:53
   ipv6: true
   ipv6-timeout: 300
   cache-algorithm: arc
@@ -52,6 +53,8 @@ dns:
   default-nameserver: [1.1.1.1, 1.0.0.1]
   nameserver-policy:
     '+.ts.net': '100.100.100.100'
+    '+.tailscale.com': [1.1.1.1, 1.0.0.1]
+    '+.tailscale.io': [1.1.1.1, 1.0.0.1]
     'rule-set:openai': [1.1.1.1#via-proton, 1.0.0.1#via-proton]
     'rule-set:anthropic': [1.1.1.1#via-proton, 1.0.0.1#via-proton]
     'rule-set:google': [1.1.1.1#via-proton, 1.0.0.1#via-proton]

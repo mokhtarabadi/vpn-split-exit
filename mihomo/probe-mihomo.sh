@@ -142,7 +142,7 @@ case "$PRESET" in
     ;;
 esac
 
-echo "== Real-IP DNS (redir-host, no fake-ip, ADR-011/020/021) =="
+echo "== Real-IP DNS (redir-host, no fake-ip, ADR-011/020/021/022) =="
 # Verify Mihomo returns real public IPv4/IPv6 answers (never fake-ip, CGNAT,
 # private, or ULA ranges that trigger SSRF guards in tools such as blowsh)
 # and report measured dig query latency in milliseconds (warn only if >500ms).
@@ -246,10 +246,15 @@ if "8.8.8.8" in dns_joined:
     raise SystemExit(1)
 
 want_default = "via-proton" if preset == "proton" else "via-warp"
+listen_val = ""
 ns_entries = []
 policy_lines = []
 sub = ""
 for ln in dns_lines:
+    m_listen = re.match(r"^  listen:\s*['\"]?([^'\"]+)['\"]?$", ln)
+    if m_listen:
+        listen_val = m_listen.group(1).strip()
+        continue
     m_sub = re.match(r"^  ([A-Za-z0-9_-]+):", ln)
     if m_sub:
         sub = m_sub.group(1)
@@ -261,10 +266,25 @@ for ln in dns_lines:
     elif sub == "nameserver-policy":
         policy_lines.append(ln.strip())
 
+if listen_val != "198.19.0.1:53":
+    print(f"listen={listen_val!r}, expected '198.19.0.1:53'")
+    raise SystemExit(1)
+
 want_ns = [f"1.1.1.1#{want_default}", f"1.0.0.1#{want_default}"]
 if ns_entries != want_ns:
     print(f"nameserver={ns_entries!r}, expected {want_ns!r}")
     raise SystemExit(1)
+
+for ctrl in ("+.tailscale.com", "+.tailscale.io"):
+    if not any(
+        ctrl in pl
+        and "1.1.1.1" in pl
+        and "1.0.0.1" in pl
+        and "#via-" not in pl
+        for pl in policy_lines
+    ):
+        print(f"missing direct nameserver-policy for {ctrl}")
+        raise SystemExit(1)
 
 policy_text = "\n".join(policy_lines)
 if preset in ("full", "split"):
@@ -272,12 +292,12 @@ if preset in ("full", "split"):
         if not any(rs in pl and "1.1.1.1#via-proton" in pl and "1.0.0.1#via-proton" in pl for pl in policy_lines):
             print(f"missing #via-proton nameserver-policy for {rs}")
             raise SystemExit(1)
-    print(f"default=#{want_default}, split=#via-proton, no 8.8.8.8")
+    print(f"default=#{want_default}, split=#via-proton, listen=198.19.0.1:53, no 8.8.8.8")
 else:
     if "rule-set:" in policy_text:
         print(f"unexpected rule-set policy in PRESET={preset}")
         raise SystemExit(1)
-    print(f"default=#{want_default}, no 8.8.8.8")
+    print(f"default=#{want_default}, listen=198.19.0.1:53, no 8.8.8.8")
 PY
   )"; then
     pass "DNS tunnel alignment matches PRESET=$preset ($msg)"
@@ -287,6 +307,92 @@ PY
 }
 _dns_cfg_raw="$(cat /etc/mihomo/config.yaml 2>/dev/null || sudo -n cat /etc/mihomo/config.yaml 2>/dev/null || true)"
 _dns_tunnel_check "$PRESET" "$_dns_cfg_raw"
+
+echo "== Tailscale Exit-Node DNS Anti-Leak (ADR-022) =="
+# Verify Mihomo's local DNS listener is bound strictly to 198.19.0.1:53 (never
+# wildcard 0.0.0.0:53 or [::]:53 on public ens3), answers IPv4+IPv6, and routes
+# Tailscale MagicDNS (100.100.100.100) through the active tunnel without leaking
+# the physical VPS /24 subnet or Google Brussels resolvers.
+_ss_udp53="$(ss -uln 2>/dev/null || true)"
+if printf '%s\n' "$_ss_udp53" | grep -Eq '[[:space:]]198\.19\.0\.1:53([[:space:]]|$)'; then
+  pass "Mihomo local DNS listener bound on 198.19.0.1:53"
+else
+  fail "Mihomo local DNS listener 198.19.0.1:53 not bound"
+fi
+if printf '%s\n' "$_ss_udp53" | grep -Eq '[[:space:]](0\.0\.0\.0|\*|\[::\]):53([[:space:]]|$)'; then
+  fail "wildcard port 53 listener detected (public open-resolver risk)"
+else
+  pass "no wildcard port 53 listener on public interfaces"
+fi
+
+_dns_local4="$(dig +noall +answer +stats +time=5 @198.19.0.1 ipleak.net A 2>/dev/null || true)"
+_dns_check "ipleak.net@198.19.0.1" "A" "$_dns_local4"
+_dns_local6="$(dig +noall +answer +stats +time=5 @198.19.0.1 ipleak.net AAAA 2>/dev/null || true)"
+_dns_check "ipleak.net@198.19.0.1" "AAAA" "$_dns_local6"
+
+_tailscale_dns_leak_check() {
+  # Validate whoami.ds.akahelp.net TXT returned via Tailscale 100.100.100.100:
+  # reject empty replies, physical VPS /24 subnet leaks (e.g. 194.76.154.), and
+  # Google Brussels resolvers (2a00:1450:400c:).
+  local phys_prefix="$1" raw_txt="$2"
+  local msg
+  if msg="$(PHYS_PREFIX="$phys_prefix" RAW_TXT="$raw_txt" python3 - <<'PY'
+import os, re, sys
+
+phys = os.environ.get("PHYS_PREFIX", "").strip()
+txt = os.environ.get("RAW_TXT", "").strip()
+if not txt:
+    print("empty whoami.ds.akahelp.net response via 100.100.100.100")
+    raise SystemExit(1)
+if phys and phys in txt:
+    print(f"leaked physical VPS subnet {phys}* in exit-node DNS ({txt})")
+    raise SystemExit(1)
+if "2a00:1450:400c:" in txt:
+    print(f"leaked Google Brussels resolver 2a00:1450:400c: ({txt})")
+    raise SystemExit(1)
+ips = re.findall(r'"ip"\s+"([^"]+)"', txt)
+nss = re.findall(r'"ns"\s+"([^"]+)"', txt)
+if not ips and not nss:
+    print(f"missing ip/ns fields in TXT ({txt})")
+    raise SystemExit(1)
+summary = ", ".join(filter(None, [f"ip={ips[0]}" if ips else "", f"ns={nss[0]}" if nss else ""]))
+print(summary)
+PY
+  )"; then
+    pass "Tailscale exit-node DNS (@100.100.100.100) tunnel-aligned ($msg)"
+  else
+    fail "Tailscale exit-node DNS leak detected (${msg:-unknown})"
+  fi
+}
+
+if systemctl is-active --quiet tailscaled.service 2>/dev/null; then
+  if [ -f /etc/resolv.conf ] && grep -q 'generated by tailscale' /etc/resolv.conf; then
+    _ts_bk_ns="$(awk '/^[[:space:]]*nameserver[[:space:]]+/ {print $2}' /etc/resolv.pre-tailscale-backup.conf 2>/dev/null || true)"
+    if [ "$_ts_bk_ns" = "198.19.0.1" ]; then
+      pass "/etc/resolv.pre-tailscale-backup.conf pinned exclusively to 198.19.0.1"
+    else
+      fail "/etc/resolv.pre-tailscale-backup.conf nameservers='$_ts_bk_ns', expected only '198.19.0.1'"
+    fi
+  fi
+  _ts_dns4="$(dig +noall +answer +stats +time=5 @100.100.100.100 ipleak.net A 2>/dev/null || true)"
+  _dns_check "ipleak.net@100.100.100.100" "A" "$_ts_dns4"
+  _ts_dns6="$(dig +noall +answer +stats +time=5 @100.100.100.100 ipleak.net AAAA 2>/dev/null || true)"
+  _dns_check "ipleak.net@100.100.100.100" "AAAA" "$_ts_dns6"
+
+  _phys_dev="$(ip -4 route show default 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="dev") {print $(i+1); exit}}')"
+  _phys_ip=""
+  if [ -n "$_phys_dev" ]; then
+    _phys_ip="$(ip -4 -o addr show dev "$_phys_dev" 2>/dev/null | awk '{print $4; exit}' | cut -d/ -f1)"
+  fi
+  _phys_prefix=""
+  if [ -n "$_phys_ip" ]; then
+    _phys_prefix="$(printf '%s' "$_phys_ip" | awk -F. 'NF==4 {printf "%s.%s.%s.", $1, $2, $3}')"
+  fi
+  _ts_whoami="$(dig +time=5 +short @100.100.100.100 whoami.ds.akahelp.net TXT 2>/dev/null || true)"
+  _tailscale_dns_leak_check "$_phys_prefix" "$_ts_whoami"
+else
+  warn "tailscaled.service inactive; skipping @100.100.100.100 exit-node DNS leak checks"
+fi
 
 echo "== Egress: default path (preset=$PRESET) =="
 TRACE="$(curl -sk -m 15 https://www.cloudflare.com/cdn-cgi/trace 2>/dev/null || true)"
