@@ -385,7 +385,9 @@ sniffer:
   enable: false
 SNIFFER_OFF_EOF
   fi
-  # ADR-011 direct Cloudflare DoH stays identical across every preset.
+  # ADR-020 (updating ADR-011 transport): plain UDP Cloudflare + Google DNS
+  # removes idle TLS/H2 wake-up spikes while retaining redir-host, ARC cache,
+  # and full IPv6 AAAA resolution across every preset.
   # disable-qtype-65 couples to the same domain-rule gate as the sniffer.
   cat <<YAML_EOF
 
@@ -395,15 +397,16 @@ dns:
   ipv6-timeout: 300
   cache-algorithm: arc
   enhanced-mode: redir-host
-  default-nameserver: [1.1.1.1, 1.0.0.1]
+  default-nameserver: [1.1.1.1, 1.0.0.1, 8.8.8.8]
   nameserver-policy:
     '+.ts.net': '100.100.100.100'
   nameserver:
-    - https://1.1.1.1/dns-query
-    - https://1.0.0.1/dns-query
-  direct-nameserver: [1.1.1.1, 1.0.0.1]
+    - 1.1.1.1
+    - 1.0.0.1
+    - 8.8.8.8
+  direct-nameserver: [1.1.1.1, 1.0.0.1, 8.8.8.8]
   direct-nameserver-follow-policy: false
-  proxy-server-nameserver: [1.1.1.1, 1.0.0.1]
+  proxy-server-nameserver: [1.1.1.1, 1.0.0.1, 8.8.8.8]
   disable-qtype-65: $DISABLE_QTYPE_65
 
 proxies:

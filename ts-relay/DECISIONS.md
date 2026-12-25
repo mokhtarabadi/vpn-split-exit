@@ -48,3 +48,15 @@
 - **Consequences:** Iranian and global ads are blocked on the client before Iranian direct bypass, `clients/mihomo-tailscale.yaml` remains unchanged (zero forced phone reload; passes non-root `mihomo -t`), and `bindhosts` stays custom-rules-only.
 - **Rollback:** Remove the `category-ads-all` rule-provider and `RULE-SET,category-ads-all,REJECT` rule from `clients/mihomo-tailscale.yaml` and reload the config on the client device.
 
+## [2026-12-25] ADR-007: Client anti-DNS-hijack hardening via encrypted Shecan DoH and dead Electro cleanup
+
+- **Context:** Task 13 audited `clients/mihomo-tailscale.yaml` for Iranian ISP DNS hijacking (`10.10.34.x` poisoning on plaintext UDP/53). Foreign DNS was already protected via Cloudflare DoH `#tailscale` and local `tun.dns-hijack`, but `direct-nameserver`, `proxy-server-nameserver`, `rule-set:ir`, and `+.tailscale.com` still sent plaintext UDP/53 to `178.22.122.100` / `185.51.200.2`, exposing Iranian lookups and daily `raw.githubusercontent.com` rule-provider refreshes to ISP interception. Additionally, four dead Electro DNS bypass entries (`78.157.42.100/32`, `78.157.42.101/32`) remained in `route-exclude-address` and `rules:`. Live verification on `2026-12-25` confirmed `403.online`, `radar.game`, `begzar.ir`, and `electrotm.org` DNS endpoints are unresolvable or retired, while `https://free.shecan.ir/dns-query` is live over HTTP/2 with valid TLS (`ssl_verify=0`) and returns RFC 8484 answers matching Cloudflare on `digikala.com`, `shaparak.ir`, and `raw.githubusercontent.com` with zero poisoning or rewrites.
+- **Decision:**
+  - Keep `tun.dns-hijack: [any:53, tcp://any:53]` active as the mandatory local anti-leak guard trapping plaintext port-53 app queries into Mihomo's encrypted DNS engine (`Brainstorm T4`).
+  - Keep `prefer-h3: false` per official Mihomo `respect-rules: true` guidance.
+  - Keep `default-nameserver: [178.22.122.100, 185.51.200.2]` as the required IP-only bootstrap for `free.shecan.ir` (TLS certificate verification cryptographically rejects spoofed `10.10.34.x` answers).
+  - Switch `proxy-server-nameserver`, `direct-nameserver`, `nameserver-policy["rule-set:ir"]`, and `nameserver-policy["+.tailscale.com"]` exclusively to `'https://free.shecan.ir/dns-query#direct'` (`#direct` prevents cold-boot deadlocks under `respect-rules: true` before `ir.txt` is loaded; `Brainstorm T2/T3`).
+  - Remove all four dead Electro DNS lines (`78.157.42.100/32`, `78.157.42.101/32`) from `route-exclude-address` and `rules:`.
+- **Consequences:** Zero operational DNS queries leave the phone over plaintext UDP/53, Iranian banks/CDNs keep accurate Iranian PoP answers, and `rule-providers` refreshes stay encrypted over direct egress. If `free.shecan.ir` HTTPS has an outage, Iranian/direct lookups fail closed rather than leaking to ISP UDP/53 while foreign `#tailscale` DoH remains unaffected. The phone must reload `clients/mihomo-tailscale.yaml` (preserving on-device `auth-key`).
+- **Rollback:** Restore `[178.22.122.100, 185.51.200.2]` in `clients/mihomo-tailscale.yaml` and reload the config on the phone client.
+

@@ -361,3 +361,16 @@ ships a release containing the fix, then pin that release instead.
 
 **Consequences:** Operators can preview, deploy, and probe any of the four presets with a single `PRESET=...` env var (`sudo PRESET=proton bash mihomo/install-service.sh` and `PRESET=proton bash mihomo/probe-mihomo.sh`), keeping fast `ADR-011` DNS and proven IPv6 `AAAA` resolution everywhere. Rollback: `sudo PRESET=full bash mihomo/install-service.sh`, or revert the commit and re-run `install-service.sh`.
 
+## ADR-020 (2026-12-25): Server DNS moves from HTTP/2 DoH to plain UDP (1.1.1.1, 1.0.0.1, 8.8.8.8)
+
+**Status:** Accepted (Manager-approved Option O1-Speed; updates ADR-011 transport while retaining `redir-host`, `arc` cache, and full IPv6).
+
+**Context:** Live `dig @1.1.1.1` benchmarks on the FR VPS on `2026-12-25` showed current `ADR-011` HTTP/2 DoH (`https://1.1.1.1/dns-query`, `https://1.0.0.1/dns-query`) incurring a `78 ms` cold TLS/H2 wake-up spike (`kernel.org A`), `3–14 ms` warm-connection cold lookups, and a `24 ms` reconnect outlier on `freebsd.org A` (warm ARC cache hits: `0 ms`). Meanwhile `default-nameserver`, `direct-nameserver`, and `proxy-server-nameserver` already used plaintext UDP `1.1.1.1`/`1.0.0.1`. The Manager prioritized maximum DNS speed (`Brainstorm O1`, tradeoff `T1`).
+
+**Decision:**
+- Switch server `dns.nameserver`, `default-nameserver`, `direct-nameserver`, and `proxy-server-nameserver` in `mihomo/render-mihomo-config.sh` and `mihomo/config.example.yaml` to plain UDP `[1.1.1.1, 1.0.0.1, 8.8.8.8]` across all presets (`full`, `proton`, `warp`, `split`), providing zero TLS handshake stalls and multi-provider Cloudflare + Google failover.
+- Retain `enhanced-mode: redir-host`, `cache-algorithm: arc`, `ipv6: true`, `ipv6-timeout: 300`, `nameserver-policy: {'+.ts.net': '100.100.100.100'}`, `direct-nameserver-follow-policy: false`, and preset-coupled `disable-qtype-65` unchanged so `blowsh` SSRF safety and 100% IPv6 remain intact.
+- Extend `mihomo/probe-mihomo.sh` (`_dns_check`) to validate real global public IPv4/IPv6 answers and print measured `dig` query time in milliseconds (warning if `> 500 ms`).
+
+**Consequences:** Eliminates idle TLS/H2 wake-up spikes on cold lookups while keeping `0 ms` ARC cache hits and multi-provider resilience. Trade-off: VPS-to-Cloudflare/Google DNS queries traverse the FR datacenter uplink unencrypted. Apply live with `sudo PRESET=proton bash mihomo/install-service.sh` and `sudo PRESET=proton bash mihomo/probe-mihomo.sh`. Rollback: restore `https://1.1.1.1/dns-query` and `https://1.0.0.1/dns-query` in `render-mihomo-config.sh` and re-run `install-service.sh`.
+

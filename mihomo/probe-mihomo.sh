@@ -142,21 +142,66 @@ case "$PRESET" in
     ;;
 esac
 
-echo "== Real-IP DNS (redir-host, no fake-ip) =="
-# Verify Mihomo returns real public IPv4/IPv6 answers (never fake-ip or private/ULA
-# ranges that trigger SSRF guards in host tools such as blowsh). See ADR-011.
-_dns4="$(dig +short +time=5 @1.1.1.1 ipleak.net A 2>/dev/null | grep -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' | head -1 || true)"
-if [ -n "$_dns4" ] && ! printf '%s\n' "$_dns4" | grep -qE '^(10\.|127\.|172\.(1[6-9]|2[0-9]|3[01])\.|192\.168\.|198\.18\.|100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.)'; then
-  pass "real IPv4 DNS via redir-host (ipleak.net -> $_dns4)"
-else
-  fail "expected real public IPv4 for ipleak.net, got '${_dns4:-empty}'"
-fi
-_dns6="$(dig +short +time=5 @1.1.1.1 ipleak.net AAAA 2>/dev/null | grep ':' | head -1 || true)"
-if [ -n "$_dns6" ] && ! printf '%s\n' "$_dns6" | grep -qiE '^(fc|fd|fe80:|::1$)'; then
-  pass "real IPv6 DNS via redir-host (ipleak.net -> $_dns6)"
-else
-  fail "expected real global IPv6 for ipleak.net, got '${_dns6:-empty}'"
-fi
+echo "== Real-IP DNS (redir-host, no fake-ip, ADR-011/020) =="
+# Verify Mihomo returns real public IPv4/IPv6 answers (never fake-ip, CGNAT,
+# private, or ULA ranges that trigger SSRF guards in tools such as blowsh)
+# and report measured dig query latency in milliseconds (warn only if >500ms).
+_dns_check() {
+  local host="$1" rtype="$2" raw_out="$3"
+  local family="IPv4"
+  if [ "$rtype" = "AAAA" ]; then family="IPv6"; fi
+  local parsed ip ms
+  if parsed="$(DIG_OUT="$raw_out" RTYPE="$rtype" python3 - <<'PY'
+import ipaddress, os, re, sys
+rtype = os.environ["RTYPE"].upper()
+want_ver = 4 if rtype == "A" else 6
+text = os.environ.get("DIG_OUT", "")
+m_qt = re.search(r";;\s*Query time:\s*(\d+)\s*msec", text)
+ms = int(m_qt.group(1)) if m_qt else -1
+fake_net = ipaddress.ip_network("198.18.0.0/15")
+cgnat_net = ipaddress.ip_network("100.64.0.0/10")
+found_ip = ""
+first_bad = ""
+for line in text.splitlines():
+    s = line.strip()
+    if not s or s.startswith(";"):
+        continue
+    parts = s.split()
+    if len(parts) >= 5 and parts[3].upper() == rtype:
+        try:
+            addr = ipaddress.ip_address(parts[4])
+        except ValueError:
+            continue
+        if addr.version != want_ver:
+            continue
+        is_blocked_v4 = addr.version == 4 and (addr in fake_net or addr in cgnat_net)
+        if addr.is_global and not addr.is_private and not addr.is_multicast and not is_blocked_v4:
+            found_ip = addr.compressed
+            break
+        if not first_bad:
+            first_bad = addr.compressed
+if found_ip:
+    print(f"{found_ip} {ms}")
+    raise SystemExit(0)
+print(first_bad or "empty")
+raise SystemExit(1)
+PY
+  )"; then
+    read -r ip ms <<<"$parsed"
+    local ms_label="unknown"
+    if [ "$ms" -ge 0 ]; then ms_label="${ms}ms"; fi
+    pass "real $family DNS via redir-host ($host -> $ip, $ms_label)"
+    if [ "$ms" -gt 500 ]; then
+      warn "DNS query for $host $rtype took ${ms}ms (>500ms)"
+    fi
+  else
+    fail "expected real public $family for $host, got '${parsed:-empty}'"
+  fi
+}
+_dns4_raw="$(dig +noall +answer +stats +time=5 @1.1.1.1 ipleak.net A 2>/dev/null || true)"
+_dns_check "ipleak.net" "A" "$_dns4_raw"
+_dns6_raw="$(dig +noall +answer +stats +time=5 @1.1.1.1 ipleak.net AAAA 2>/dev/null || true)"
+_dns_check "ipleak.net" "AAAA" "$_dns6_raw"
 
 echo "== Egress: default path (preset=$PRESET) =="
 TRACE="$(curl -sk -m 15 https://www.cloudflare.com/cdn-cgi/trace 2>/dev/null || true)"

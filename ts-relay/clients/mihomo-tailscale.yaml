@@ -49,6 +49,8 @@ tun:
   stack: mixed
   auto-route: true
   auto-detect-interface: true
+  # Local anti-leak guard: trap plaintext app port-53 traffic into Mihomo's
+  # encrypted DNS engine so Iranian ISPs cannot hijack UDP/TCP :53 (ADR-007).
   dns-hijack:
     - any:53
     - tcp://any:53
@@ -63,10 +65,8 @@ tun:
     - 128.0.0.0/1
     - ::/0
   route-exclude-address:
-    - 178.22.122.100/32   # Iranian DNS - direct
-    - 185.51.200.2/32
-    - 78.157.42.100/32
-    - 78.157.42.101/32
+    - 178.22.122.100/32   # Shecan DNS bootstrap IP - direct
+    - 185.51.200.2/32     # Shecan DNS bootstrap IP - direct
     - 192.200.0.0/24      # Tailscale control-plane (hosts-pinned) - never via TUN
     - 194.76.154.73/32    # SNI forwarder (clean IP) - direct, never via TUN/Tailscale
 
@@ -94,26 +94,22 @@ dns:
     - 'time.*'
     - 'ntp.*'
   respect-rules: true
-  default-nameserver:
+  default-nameserver:       # IP-only bootstrap for free.shecan.ir; TLS cert verification blocks ISP 10.10.34.x spoofing (ADR-007)
     - 178.22.122.100
     - 185.51.200.2
-  proxy-server-nameserver: # bootstrap before the exit node is up; UDP only in Iran
-    - 178.22.122.100
-    - 185.51.200.2
-  direct-nameserver:
-    - 178.22.122.100
-    - 185.51.200.2
+  proxy-server-nameserver:  # encrypted DoH pinned #direct before exit node is up (no plaintext UDP/53, ADR-007)
+    - 'https://free.shecan.ir/dns-query#direct'
+  direct-nameserver:        # encrypted DoH pinned #direct for direct exits and rule-providers (no plaintext UDP/53, ADR-007)
+    - 'https://free.shecan.ir/dns-query#direct'
   direct-nameserver-follow-policy: false
   disable-qtype-65: true   # strip HTTPS/SVCB (ECH params) so SNI stays visible for routing (matches VPS)
   nameserver-policy:
-    "rule-set:ir":
-      - 178.22.122.100
-      - 185.51.200.2
-    "+.ts.net":           # MagicDNS via Tailscale outbound
+    "rule-set:ir":          # encrypted Iranian DoH prevents ISP UDP/53 hijacking while preserving IR bank/CDN PoPs
+      - 'https://free.shecan.ir/dns-query#direct'
+    "+.ts.net":             # MagicDNS via Tailscale outbound
       - ts://tailscale
-    "+.tailscale.com":
-      - 178.22.122.100
-      - 185.51.200.2
+    "+.tailscale.com":      # encrypted direct lookup for Tailscale subdomains not covered by hosts:
+      - 'https://free.shecan.ir/dns-query#direct'
   nameserver:
     - 'https://1.1.1.1/dns-query#tailscale'
     - 'https://1.0.0.1/dns-query#tailscale'
@@ -186,8 +182,6 @@ rule-providers:
 rules:
   - IP-CIDR,178.22.122.100/32,direct,no-resolve
   - IP-CIDR,185.51.200.2/32,direct,no-resolve
-  - IP-CIDR,78.157.42.100/32,direct,no-resolve
-  - IP-CIDR,78.157.42.101/32,direct,no-resolve
   - IP-CIDR,192.200.0.0/24,direct,no-resolve   # Tailscale control-plane range (hosts-pinned)
   - IP-CIDR,194.76.154.73/32,direct,no-resolve  # SNI forwarder - must stay DIRECT (no chicken-egg via Tailscale)
   - RULE-SET,private,direct,no-resolve
