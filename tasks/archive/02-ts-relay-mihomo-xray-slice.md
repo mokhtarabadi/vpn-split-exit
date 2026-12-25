@@ -1,6 +1,6 @@
 # Task 02: ts-relay mihomo xray slice import
 
-**File:** `tasks/completed/02-ts-relay-mihomo-xray-slice.md`
+**File:** `tasks/archive/02-ts-relay-mihomo-xray-slice.md`
 **Source:** manager
 **Type:** feature
 **Status:** closed

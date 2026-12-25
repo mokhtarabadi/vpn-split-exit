@@ -1,6 +1,6 @@
 # Task 01: Init governance, gitignore, git and public repo without creds
 
-**File:** `tasks/completed/01-init-governance-git-public-repo.md`
+**File:** `tasks/archive/01-init-governance-git-public-repo.md`
 **Source:** manager
 **Type:** feature
 **Status:** closed

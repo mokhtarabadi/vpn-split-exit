@@ -1,6 +1,6 @@
 # Task 04: document bindhosts systemless-hosts workflow for phones
 
-**File:** `tasks/completed/04-bindhosts-phone-hosts-note.md`
+**File:** `tasks/archive/04-bindhosts-phone-hosts-note.md`
 **Source:** manager
 **Type:** docs
 **Status:** closed

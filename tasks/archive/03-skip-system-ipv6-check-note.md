@@ -1,6 +1,6 @@
 # Task 03: document SKIP_SYSTEM_IPV6_CHECK for v6-less LANs
 
-**File:** `tasks/completed/03-skip-system-ipv6-check-note.md`
+**File:** `tasks/archive/03-skip-system-ipv6-check-note.md`
 **Source:** manager
 **Type:** docs
 **Status:** closed

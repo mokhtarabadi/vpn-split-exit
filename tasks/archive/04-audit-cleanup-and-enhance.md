@@ -1,6 +1,6 @@
 # Task 04: Audit, cleanup, and enhance vpn-split-exit slices
 
-**File:** `tasks/completed/04-audit-cleanup-and-enhance.md`
+**File:** `tasks/archive/04-audit-cleanup-and-enhance.md`
 **Source:** manager
 **Type:** improvement
 **Status:** closed
