@@ -49,16 +49,27 @@ dns:
   ipv6-timeout: 300
   cache-algorithm: arc
   enhanced-mode: redir-host
-  default-nameserver: [1.1.1.1, 1.0.0.1, 8.8.8.8]
+  default-nameserver: [1.1.1.1, 1.0.0.1]
   nameserver-policy:
     '+.ts.net': '100.100.100.100'
+    'rule-set:openai': [1.1.1.1#via-proton, 1.0.0.1#via-proton]
+    'rule-set:anthropic': [1.1.1.1#via-proton, 1.0.0.1#via-proton]
+    'rule-set:google': [1.1.1.1#via-proton, 1.0.0.1#via-proton]
+    'rule-set:spotify': [1.1.1.1#via-proton, 1.0.0.1#via-proton]
+    '+.openai.com': [1.1.1.1#via-proton, 1.0.0.1#via-proton]
+    '+.chatgpt.com': [1.1.1.1#via-proton, 1.0.0.1#via-proton]
+    '+.anthropic.com': [1.1.1.1#via-proton, 1.0.0.1#via-proton]
+    '+.claude.ai': [1.1.1.1#via-proton, 1.0.0.1#via-proton]
+    '+.gemini.google.com': [1.1.1.1#via-proton, 1.0.0.1#via-proton]
+    '+.googleapis.com': [1.1.1.1#via-proton, 1.0.0.1#via-proton]
+    '+.spotify.com': [1.1.1.1#via-proton, 1.0.0.1#via-proton]
+    '+.scdn.co': [1.1.1.1#via-proton, 1.0.0.1#via-proton]
   nameserver:
-    - 1.1.1.1
-    - 1.0.0.1
-    - 8.8.8.8
-  direct-nameserver: [1.1.1.1, 1.0.0.1, 8.8.8.8]
+    - 1.1.1.1#via-warp
+    - 1.0.0.1#via-warp
+  direct-nameserver: [1.1.1.1, 1.0.0.1]
   direct-nameserver-follow-policy: false
-  proxy-server-nameserver: [1.1.1.1, 1.0.0.1, 8.8.8.8]
+  proxy-server-nameserver: [1.1.1.1, 1.0.0.1]
   disable-qtype-65: true
 
 proxies:

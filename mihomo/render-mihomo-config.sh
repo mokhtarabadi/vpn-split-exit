@@ -105,6 +105,9 @@ case "$PRESET" in
     MATCH_TARGET="via-warp"
     ;;
 esac
+# Align default server DNS with the active preset's exit tunnel (ADR-021) so
+# DNS geolocation matches data egress across all four presets.
+DNS_DEFAULT_TARGET="$MATCH_TARGET"
 # Sniffing + qtype-65 stripping are required whenever domain-based routing or
 # domain ad blocking is active; simple single-exit presets disable both for
 # lower latency and native ECH passthrough (ADR-013/019).
@@ -385,10 +388,11 @@ sniffer:
   enable: false
 SNIFFER_OFF_EOF
   fi
-  # ADR-020 (updating ADR-011 transport): plain UDP Cloudflare + Google DNS
-  # removes idle TLS/H2 wake-up spikes while retaining redir-host, ARC cache,
-  # and full IPv6 AAAA resolution across every preset.
-  # disable-qtype-65 couples to the same domain-rule gate as the sniffer.
+  # ADR-021 (updating ADR-020): tunnel server DNS through each preset's active
+  # exit so DNS geolocation matches data egress across all four presets while
+  # preserving redir-host, ARC cache, and full dual-stack IPv4+IPv6 support.
+  # Bootstrap/provider DNS stays direct [1.1.1.1, 1.0.0.1] (zero 8.8.8.8) so
+  # tunnel startup and DIRECT provider fetches never deadlock.
   cat <<YAML_EOF
 
 dns:
@@ -397,16 +401,35 @@ dns:
   ipv6-timeout: 300
   cache-algorithm: arc
   enhanced-mode: redir-host
-  default-nameserver: [1.1.1.1, 1.0.0.1, 8.8.8.8]
+  default-nameserver: [1.1.1.1, 1.0.0.1]
   nameserver-policy:
     '+.ts.net': '100.100.100.100'
+YAML_EOF
+  # In full and split presets, resolve Proton-routed AI, Google, and Spotify
+  # domains via #via-proton so their DNS matches their US Proton exit (ADR-021).
+  if [ "$USE_SPLIT_RULES" = "1" ]; then
+    cat <<'SPLIT_DNS_POLICY_EOF'
+    'rule-set:openai': [1.1.1.1#via-proton, 1.0.0.1#via-proton]
+    'rule-set:anthropic': [1.1.1.1#via-proton, 1.0.0.1#via-proton]
+    'rule-set:google': [1.1.1.1#via-proton, 1.0.0.1#via-proton]
+    'rule-set:spotify': [1.1.1.1#via-proton, 1.0.0.1#via-proton]
+    '+.openai.com': [1.1.1.1#via-proton, 1.0.0.1#via-proton]
+    '+.chatgpt.com': [1.1.1.1#via-proton, 1.0.0.1#via-proton]
+    '+.anthropic.com': [1.1.1.1#via-proton, 1.0.0.1#via-proton]
+    '+.claude.ai': [1.1.1.1#via-proton, 1.0.0.1#via-proton]
+    '+.gemini.google.com': [1.1.1.1#via-proton, 1.0.0.1#via-proton]
+    '+.googleapis.com': [1.1.1.1#via-proton, 1.0.0.1#via-proton]
+    '+.spotify.com': [1.1.1.1#via-proton, 1.0.0.1#via-proton]
+    '+.scdn.co': [1.1.1.1#via-proton, 1.0.0.1#via-proton]
+SPLIT_DNS_POLICY_EOF
+  fi
+  cat <<YAML_EOF
   nameserver:
-    - 1.1.1.1
-    - 1.0.0.1
-    - 8.8.8.8
-  direct-nameserver: [1.1.1.1, 1.0.0.1, 8.8.8.8]
+    - 1.1.1.1#$DNS_DEFAULT_TARGET
+    - 1.0.0.1#$DNS_DEFAULT_TARGET
+  direct-nameserver: [1.1.1.1, 1.0.0.1]
   direct-nameserver-follow-policy: false
-  proxy-server-nameserver: [1.1.1.1, 1.0.0.1, 8.8.8.8]
+  proxy-server-nameserver: [1.1.1.1, 1.0.0.1]
   disable-qtype-65: $DISABLE_QTYPE_65
 
 proxies:

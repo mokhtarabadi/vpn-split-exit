@@ -7,7 +7,7 @@
 Domain/SNI-based routing as the only routing brain. Kernel IP routing cannot
 express "AI services behind Cloudflare → Proton" without swallowing whole
 CDN ranges. Mihomo TUN intercepts host traffic, matches domains (redir-host
-real-IP DNS over plain UDP 1.1.1.1/1.0.0.1/8.8.8.8 (ADR-020) + TLS/QUIC/HTTP sniffing), and exits through:
+real-IP DNS over tunnel-aligned UDP 1.1.1.1/1.0.0.1 (ADR-021) + TLS/QUIC/HTTP sniffing), and exits through:
 
 - `via-proton` — native userspace WireGuard to Proton (US), keys from
   `/etc/wireguard/proton.conf` at render time.
@@ -45,14 +45,14 @@ Dry-runs are always masked.
 
 ## Presets (ADR-019)
 
-`PRESET=full|proton|warp|split` (default `full`) selects the server routing shape. `ADR-020` plain UDP (`redir-host` + ARC) and full IPv6 stay unchanged on every preset.
+`PRESET=full|proton|warp|split` (default `full`) selects the server routing shape. `ADR-021` tunnel-aligned UDP DNS (`redir-host` + ARC) and full dual-stack IPv4+IPv6 stay active on every preset.
 
 | Preset | Outbounds | Split rules | `ADS_BLOCK_ENABLED` default | Sniffer | DNS |
 |---|---|---|---|---|---|
-| `full` (default) | `via-proton`, `via-warp`, `via-free-nl` | ads `REJECT`, AI/Google/Spotify → `via-proton`, porn/torrent → `via-free-nl`, `MATCH,via-warp` | `1` | on | ADR-020 UDP |
-| `proton` | `via-proton` | none (`MATCH,via-proton`) | `0` (opt-in `1`) | off unless ads `1` | ADR-020 UDP |
-| `warp` | `via-warp` | none (`MATCH,via-warp`) | `0` (opt-in `1`) | off unless ads `1` | ADR-020 UDP |
-| `split` | `via-proton`, `via-warp` | ads `REJECT`, AI/Google/Spotify → `via-proton`, `MATCH,via-warp` (no Free-NL) | `1` | on | ADR-020 UDP |
+| `full` (default) | `via-proton`, `via-warp`, `via-free-nl` | ads `REJECT`, AI/Google/Spotify → `via-proton`, porn/torrent → `via-free-nl`, `MATCH,via-warp` | `1` | on | `#via-warp` + split `#via-proton` (ADR-021) |
+| `proton` | `via-proton` | none (`MATCH,via-proton`) | `0` (opt-in `1`) | off unless ads `1` | `#via-proton` (ADR-021) |
+| `warp` | `via-warp` | none (`MATCH,via-warp`) | `0` (opt-in `1`) | off unless ads `1` | `#via-warp` (ADR-021) |
+| `split` | `via-proton`, `via-warp` | ads `REJECT`, AI/Google/Spotify → `via-proton`, `MATCH,via-warp` (no Free-NL) | `1` | on | `#via-warp` + split `#via-proton` (ADR-021) |
 
 Every preset keeps the 11 infrastructure guards, Docker bridge capture, and `cloudflared` UID exclusion.
 

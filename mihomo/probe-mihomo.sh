@@ -142,7 +142,7 @@ case "$PRESET" in
     ;;
 esac
 
-echo "== Real-IP DNS (redir-host, no fake-ip, ADR-011/020) =="
+echo "== Real-IP DNS (redir-host, no fake-ip, ADR-011/020/021) =="
 # Verify Mihomo returns real public IPv4/IPv6 answers (never fake-ip, CGNAT,
 # private, or ULA ranges that trigger SSRF guards in tools such as blowsh)
 # and report measured dig query latency in milliseconds (warn only if >500ms).
@@ -202,6 +202,91 @@ _dns4_raw="$(dig +noall +answer +stats +time=5 @1.1.1.1 ipleak.net A 2>/dev/null
 _dns_check "ipleak.net" "A" "$_dns4_raw"
 _dns6_raw="$(dig +noall +answer +stats +time=5 @1.1.1.1 ipleak.net AAAA 2>/dev/null || true)"
 _dns_check "ipleak.net" "AAAA" "$_dns6_raw"
+_dns_tunnel_check() {
+  # Verify rendered/live /etc/mihomo/config.yaml aligns DNS with the active
+  # preset's exit tunnel (#via-proton or #via-warp), keeps split policy on
+  # full/split only, and removes 8.8.8.8 (ADR-021). Fails closed if unreadable.
+  local preset="$1" cfg_text="$2"
+  if [ -z "$cfg_text" ]; then
+    fail "DNS tunnel alignment unreadable in /etc/mihomo/config.yaml (root required)"
+    return
+  fi
+  local msg
+  if msg="$(CFG_TEXT="$cfg_text" PRESET_NAME="$preset" python3 - <<'PY'
+import os, re, sys
+
+preset = os.environ["PRESET_NAME"]
+text = os.environ.get("CFG_TEXT", "")
+# Extract top-level dns: block cleanly, ignoring comments.
+lines = text.splitlines()
+in_dns = False
+dns_lines = []
+for ln in lines:
+    if re.match(r"^dns:\s*(#.*)?$", ln):
+        in_dns = True
+        continue
+    if in_dns:
+        if re.match(r"^[A-Za-z0-9_-]+:", ln):
+            break
+        if re.match(r"^\s*#", ln):
+            continue
+        # Strip inline YAML comments only (whitespace before '#') so proxy
+        # suffixes like 1.1.1.1#via-proton and 1.0.0.1#via-warp stay intact.
+        stripped = re.sub(r"\s+#.*$", "", ln).rstrip()
+        if stripped:
+            dns_lines.append(stripped)
+
+if not dns_lines:
+    print("missing dns section")
+    raise SystemExit(1)
+
+dns_joined = "\n".join(dns_lines)
+if "8.8.8.8" in dns_joined:
+    print("unexpected 8.8.8.8 in dns section")
+    raise SystemExit(1)
+
+want_default = "via-proton" if preset == "proton" else "via-warp"
+ns_entries = []
+policy_lines = []
+sub = ""
+for ln in dns_lines:
+    m_sub = re.match(r"^  ([A-Za-z0-9_-]+):", ln)
+    if m_sub:
+        sub = m_sub.group(1)
+        continue
+    if sub == "nameserver":
+        m_item = re.match(r"^\s*-\s*['\"]?([^'\"]+)['\"]?$", ln)
+        if m_item:
+            ns_entries.append(m_item.group(1).strip())
+    elif sub == "nameserver-policy":
+        policy_lines.append(ln.strip())
+
+want_ns = [f"1.1.1.1#{want_default}", f"1.0.0.1#{want_default}"]
+if ns_entries != want_ns:
+    print(f"nameserver={ns_entries!r}, expected {want_ns!r}")
+    raise SystemExit(1)
+
+policy_text = "\n".join(policy_lines)
+if preset in ("full", "split"):
+    for rs in ("rule-set:openai", "rule-set:anthropic", "rule-set:google", "rule-set:spotify"):
+        if not any(rs in pl and "1.1.1.1#via-proton" in pl and "1.0.0.1#via-proton" in pl for pl in policy_lines):
+            print(f"missing #via-proton nameserver-policy for {rs}")
+            raise SystemExit(1)
+    print(f"default=#{want_default}, split=#via-proton, no 8.8.8.8")
+else:
+    if "rule-set:" in policy_text:
+        print(f"unexpected rule-set policy in PRESET={preset}")
+        raise SystemExit(1)
+    print(f"default=#{want_default}, no 8.8.8.8")
+PY
+  )"; then
+    pass "DNS tunnel alignment matches PRESET=$preset ($msg)"
+  else
+    fail "DNS tunnel alignment mismatch for PRESET=$preset (${msg:-unknown})"
+  fi
+}
+_dns_cfg_raw="$(cat /etc/mihomo/config.yaml 2>/dev/null || sudo -n cat /etc/mihomo/config.yaml 2>/dev/null || true)"
+_dns_tunnel_check "$PRESET" "$_dns_cfg_raw"
 
 echo "== Egress: default path (preset=$PRESET) =="
 TRACE="$(curl -sk -m 15 https://www.cloudflare.com/cdn-cgi/trace 2>/dev/null || true)"

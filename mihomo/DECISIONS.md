@@ -374,3 +374,17 @@ ships a release containing the fix, then pin that release instead.
 
 **Consequences:** Eliminates idle TLS/H2 wake-up spikes on cold lookups while keeping `0 ms` ARC cache hits and multi-provider resilience. Trade-off: VPS-to-Cloudflare/Google DNS queries traverse the FR datacenter uplink unencrypted. Apply live with `sudo PRESET=proton bash mihomo/install-service.sh` and `sudo PRESET=proton bash mihomo/probe-mihomo.sh`. Rollback: restore `https://1.1.1.1/dns-query` and `https://1.0.0.1/dns-query` in `render-mihomo-config.sh` and re-run `install-service.sh`.
 
+## ADR-021 (2026-12-25): Align server DNS with each preset's active exit tunnel across all presets
+
+**Status:** Accepted (Manager-approved Option O1 / D1b; supersedes ADR-020 direct `nameserver` transport while preserving `redir-host`, `arc` cache, and full dual-stack IPv4+IPv6).
+
+**Context:** After deploying `PRESET=proton` with `ADR-020` direct FR VPS UDP DNS (`1.1.1.1`, `1.0.0.1`, `8.8.8.8`), BrowserLeaks confirmed zero Iran or VPS IP leaks (`146.70.230.132` and `2a0d:5600:4f:22::12` both Los Angeles US) but reported `50` EU DNS servers (`46` Google Brussels from `8.8.8.8` and `4` Cloudflare Paris from `1.1.1.1`/`1.0.0.1`) because server Mihomo dialed DNS directly over `ens3` instead of through the active exit tunnel. Non-root `/usr/local/bin/mihomo -t` verified all tunnel-aligned DNS shapes (`#via-proton`, `#via-warp`, and split `rule-set:` `nameserver-policy`) in `0–2 ms` with zero warnings.
+
+**Decision:**
+- Derive `DNS_DEFAULT_TARGET="$MATCH_TARGET"` in `mihomo/render-mihomo-config.sh` and emit `nameserver: [1.1.1.1#$DNS_DEFAULT_TARGET, 1.0.0.1#$DNS_DEFAULT_TARGET]` (`#via-proton` for `proton`, `#via-warp` for `full`/`split`/`warp`), eliminating the EU/US geo-mismatch while preserving 100% proven `A` + `AAAA` dual-stack IPv6 resolution.
+- In `full` and `split` presets (`USE_SPLIT_RULES=1`), route Proton-bound AI, Google, and Spotify `rule-set:` and inline `+.domain` keys in `nameserver-policy` through `[1.1.1.1#via-proton, 1.0.0.1#via-proton]` so split domains resolve in Los Angeles US alongside their Proton exit; keep `category-porn` on `#via-warp` so untrusted free-NL nodes never see DNS queries.
+- Remove `8.8.8.8` everywhere on the server (eliminating all Google Belgium servers) and keep direct `[1.1.1.1, 1.0.0.1]` for `default-nameserver`, `direct-nameserver`, and `proxy-server-nameserver` so tunnel startup and `DIRECT` provider downloads never deadlock.
+- Mirror `PRESET=full` in `mihomo/config.example.yaml` and add `_dns_tunnel_check` to `mihomo/probe-mihomo.sh` verifying live `/etc/mihomo/config.yaml` alignment alongside real public IPv4/IPv6 `_dns_check`. Leave `ts-relay/` untouched (no phone YAML reload required).
+
+**Consequences:** BrowserLeaks DNS region matches the active exit on every preset (Cloudflare Los Angeles US on `proton`, Cloudflare FR on `warp`, per-exit aligned on `full`/`split`), ARC warm hits stay `0 ms`, and US CDN edges align with Proton LA egress. Trade-off: cold lookups in `PRESET=proton` add one FR-to-US WireGuard RTT (`~130–160 ms`). Apply live with `sudo PRESET=proton bash mihomo/install-service.sh` and `sudo PRESET=proton bash mihomo/probe-mihomo.sh`. Rollback: revert commit and re-run `install-service.sh`.
+
