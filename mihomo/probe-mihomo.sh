@@ -11,6 +11,40 @@ pass() { echo "  OK  $1"; }
 fail() { echo "  FAIL $1"; FAIL=$((FAIL + 1)); }
 warn() { echo "  WARN $1"; }
 
+# Validate routing preset and dependent toggles upfront (ADR-014/018/019).
+PRESET="${PRESET:-full}"
+case "$PRESET" in
+  full|proton|warp|split) ;;
+  *) echo "ERROR: PRESET must be one of full, proton, warp, split (got '$PRESET')" >&2; exit 1 ;;
+esac
+if [ "${FREE_US_ENABLED+x}" = "x" ] || [ "${FREE_US_URL+x}" = "x" ]; then
+  echo "ERROR: legacy FREE_US_ENABLED/FREE_US_URL set; use FREE_NL_ENABLED/FREE_NL_URL (ADR-014)" >&2
+  exit 1
+fi
+if [ "$PRESET" = "full" ]; then
+  FREE_NL_ENABLED="${FREE_NL_ENABLED:-1}"
+  case "$FREE_NL_ENABLED" in
+    0|1) ;;
+    *) echo "ERROR: FREE_NL_ENABLED must be 0 or 1 (got '$FREE_NL_ENABLED')" >&2; exit 1 ;;
+  esac
+else
+  if [ "${FREE_NL_ENABLED+x}" = "x" ] && [ "$FREE_NL_ENABLED" != "0" ]; then
+    echo "ERROR: FREE_NL_ENABLED='$FREE_NL_ENABLED' is only supported with PRESET=full (got PRESET='$PRESET')" >&2
+    exit 1
+  fi
+  FREE_NL_ENABLED="0"
+fi
+case "$PRESET" in
+  full|split) _default_ads="1" ;;
+  proton|warp) _default_ads="0" ;;
+esac
+ADS_BLOCK_ENABLED="${ADS_BLOCK_ENABLED:-$_default_ads}"
+case "$ADS_BLOCK_ENABLED" in
+  0|1) ;;
+  *) echo "ERROR: ADS_BLOCK_ENABLED must be 0 or 1 (got '$ADS_BLOCK_ENABLED')" >&2; exit 1 ;;
+esac
+echo "== Probe preset: $PRESET (free_nl=$FREE_NL_ENABLED, ads=$ADS_BLOCK_ENABLED) =="
+
 echo "== Mihomo service / TUN =="
 if [ "$(systemctl is-active mihomo.service 2>/dev/null)" = "active" ]; then pass "mihomo.service active"; else fail "mihomo.service not active"; fi
 if ip link show dev mihomo0 >/dev/null 2>&1; then pass "TUN interface mihomo0 exists"; else fail "no mihomo0 interface"; fi
@@ -25,6 +59,12 @@ if [ "$(systemctl is-active wg-quick@proton.service 2>/dev/null)" = "active" ]; 
 if [ "$(systemctl is-active usque-nativetun.service 2>/dev/null)" = "active" ]; then fail "usque-nativetun active: duplicate default path"; else pass "kernel usque tunnel unit inactive"; fi
 if [ "$(systemctl is-active usque-warp-socks.service 2>/dev/null)" = "active" ]; then fail "usque-warp-socks active: legacy SOCKS5 adapter should be retired"; else pass "usque-warp-socks retired/inactive"; fi
 for f in /etc/usque /etc/usque/config.json; do
+  # Proton-only hosts may omit WARP account files; other presets still require
+  # restricted root-owned perms whenever the path exists (ADR-019).
+  if [ "$PRESET" = "proton" ] && [ ! -e "$f" ]; then
+    pass "$f not required for PRESET=proton"
+    continue
+  fi
   mode="$(stat -c '%a %U:%G' "$f" 2>/dev/null || sudo -n stat -c '%a %U:%G' "$f" 2>/dev/null || echo MISSING)"
   case "$f:$mode" in
     /etc/usque:750\ root:usque|/etc/usque:700\ root:root|/etc/usque/config.json:640\ root:usque|/etc/usque/config.json:600\ root:root) pass "$f perms $mode" ;;
@@ -32,9 +72,75 @@ for f in /etc/usque /etc/usque/config.json; do
   esac
 done
 
-echo "== Native Mihomo WARP (type: masque) =="
-_warp_type="$(curl -fsS -m 5 http://127.0.0.1:9090/proxies/via-warp 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin).get("type",""))' 2>/dev/null || true)"
-if [ "$_warp_type" = "Masque" ]; then pass "via-warp outbound type=Masque"; else fail "via-warp outbound type='${_warp_type:-missing}', expected Masque"; fi
+echo "== Outbounds (preset=$PRESET) =="
+_proxy_type_check() {
+  # Parse /proxies/<name> JSON safely (fail closed on non-dict/malformed JSON)
+  # and verify the live outbound matches the expected Mihomo adapter type.
+  local name="$1" want="$2" http_code="$3" body_file="$4"
+  if [ "$http_code" != "200" ]; then
+    fail "$name outbound check failed (HTTP '${http_code:-err}', expected 200)"
+    return
+  fi
+  local got
+  if got="$(python3 - "$body_file" <<'PY'
+import json, sys
+try:
+    with open(sys.argv[1], "r", encoding="utf-8") as fh:
+        data = json.load(fh)
+except (OSError, ValueError):
+    raise SystemExit(2)
+if not isinstance(data, dict):
+    raise SystemExit(2)
+val = data.get("type")
+if not isinstance(val, str) or not val:
+    raise SystemExit(3)
+print(val)
+PY
+  )"; then
+    if [ "$got" = "$want" ]; then
+      pass "$name outbound type=$got"
+    else
+      fail "$name outbound type='$got', expected $want"
+    fi
+  else
+    fail "$name outbound payload invalid in /proxies/$name"
+  fi
+}
+_proxy_absent_check() {
+  # Fail closed: only HTTP 404 proves an unused outbound is absent from live config.
+  local name="$1" http_code="$2"
+  case "$http_code" in
+    404) pass "$name outbound absent as expected for PRESET=$PRESET (HTTP 404)" ;;
+    200) fail "$name outbound unexpectedly present for PRESET=$PRESET (HTTP 200)" ;;
+    *) fail "$name absence check failed (HTTP '${http_code:-err}', expected 404)" ;;
+  esac
+}
+_probe_proxy_type() {
+  local name="$1" want="$2" tmp code
+  tmp="$(mktemp)"
+  code="$(curl -s -o "$tmp" -w '%{http_code}' -m 5 "http://127.0.0.1:9090/proxies/$name" || true)"
+  _proxy_type_check "$name" "$want" "$code" "$tmp"
+  rm -f "$tmp"
+}
+_probe_proxy_absent() {
+  local name="$1" code
+  code="$(curl -sS -o /dev/null -w '%{http_code}' -m 5 "http://127.0.0.1:9090/proxies/$name" || true)"
+  _proxy_absent_check "$name" "$code"
+}
+case "$PRESET" in
+  full|split)
+    _probe_proxy_type "via-proton" "WireGuard"
+    _probe_proxy_type "via-warp" "Masque"
+    ;;
+  proton)
+    _probe_proxy_type "via-proton" "WireGuard"
+    _probe_proxy_absent "via-warp"
+    ;;
+  warp)
+    _probe_proxy_type "via-warp" "Masque"
+    _probe_proxy_absent "via-proton"
+    ;;
+esac
 
 echo "== Real-IP DNS (redir-host, no fake-ip) =="
 # Verify Mihomo returns real public IPv4/IPv6 answers (never fake-ip or private/ULA
@@ -52,39 +158,119 @@ else
   fail "expected real global IPv6 for ipleak.net, got '${_dns6:-empty}'"
 fi
 
-echo "== Egress: default must be WARP/FR via Mihomo MATCH =="
+echo "== Egress: default path (preset=$PRESET) =="
 TRACE="$(curl -sk -m 15 https://www.cloudflare.com/cdn-cgi/trace 2>/dev/null || true)"
-printf '%s\n' "$TRACE" | grep -q '^warp=on' && pass "default egress warp=on" || fail "default egress not WARP"
-printf '%s\n' "$TRACE" | grep -q '^loc=FR' && pass "default egress loc=FR" || warn "default egress loc not FR (check trace)"
+# Default MATCH target differs by preset: proton requires US Proton egress,
+# while full/split/warp keep the WARP default and warn if loc is not FR.
+case "$PRESET" in
+  proton)
+    printf '%s\n' "$TRACE" | grep -q '^warp=off' && pass "default egress warp=off" || fail "default egress not Proton (expected warp=off)"
+    printf '%s\n' "$TRACE" | grep -q '^loc=US' && pass "default egress loc=US" || fail "default egress loc not US"
+    ;;
+  *)
+    printf '%s\n' "$TRACE" | grep -q '^warp=on' && pass "default egress warp=on" || fail "default egress not WARP"
+    printf '%s\n' "$TRACE" | grep -q '^loc=FR' && pass "default egress loc=FR" || warn "default egress loc not FR (check trace)"
+    ;;
+esac
+
+_match_conn_chain() {
+  # Parse a /connections JSON file and return the matching connection's chain
+  # ("chain1|chain2"), "NO_CONN", or "API_FAIL". Matches metadata.host when
+  # sniffer is enabled, or canonicalized IPv4/IPv6 metadata.destinationIP
+  # against target_ips_csv when sniffer is disabled under redir-host (ADR-019).
+  local json_file="$1" label="$2" target_ips_csv="$3"
+  LABEL="$label" TARGET_IPS="$target_ips_csv" python3 - "$json_file" <<'PY'
+import ipaddress, json, os, sys
+label = os.environ["LABEL"].lower()
+target_ips = set()
+for raw in os.environ.get("TARGET_IPS", "").split(","):
+    raw = raw.strip()
+    if not raw:
+        continue
+    try:
+        target_ips.add(ipaddress.ip_address(raw).compressed)
+    except ValueError:
+        pass
+try:
+    with open(sys.argv[1], "r", encoding="utf-8") as fh:
+        data = json.load(fh)
+except (OSError, ValueError):
+    print("API_FAIL")
+    raise SystemExit(0)
+if not isinstance(data, dict):
+    print("API_FAIL")
+    raise SystemExit(0)
+conns = data.get("connections")
+if not isinstance(conns, list):
+    print("API_FAIL")
+    raise SystemExit(0)
+for c in conns:
+    if not isinstance(c, dict):
+        continue
+    meta = c.get("metadata")
+    if not isinstance(meta, dict):
+        continue
+    host = (meta.get("host") or "").lower()
+    dest_raw = (meta.get("destinationIP") or "").strip()
+    dest_norm = ""
+    if dest_raw:
+        try:
+            dest_norm = ipaddress.ip_address(dest_raw).compressed
+        except ValueError:
+            dest_norm = dest_raw
+    if (host and label in host) or (dest_norm and dest_norm in target_ips):
+        chains = c.get("chains")
+        if isinstance(chains, list):
+            print("|".join(str(x) for x in chains))
+        else:
+            print("")
+        raise SystemExit(0)
+print("NO_CONN")
+PY
+}
 
 chain_assert() {
   # Holds a request open, then reads the live connection's chain from the
-  # controller API. This is real routing proof, not reachability.
+  # controller API. Resolves label IPs once from the same local DNS cache so
+  # simple presets with sniffer.enable=false (empty metadata.host) still match
+  # deterministically via canonical destinationIP (ADR-019).
   local label="$1" url="$2" want="$3"
+  local _ips
+  _ips="$(LABEL="$label" python3 - <<'PY'
+import ipaddress, os, socket
+ips = []
+try:
+    for info in socket.getaddrinfo(os.environ["LABEL"], None):
+        addr = info[4][0].split("%", 1)[0]
+        try:
+            norm = ipaddress.ip_address(addr).compressed
+        except ValueError:
+            continue
+        if norm not in ips:
+            ips.append(norm)
+except OSError:
+    pass
+print(",".join(ips))
+PY
+  )"
   curl -skL -m 20 --limit-rate 2k -o /dev/null "$url" >/dev/null 2>&1 &
   local pid=$!
-  local _try=0
-  while [ "$_try" -lt 5 ]; do
-    if curl -s -m 3 http://127.0.0.1:9090/connections 2>/dev/null | grep -qi "$label"; then
-      break
+  local _tmp _try=0 chains="NO_CONN"
+  _tmp="$(mktemp)"
+  while [ "$_try" -lt 8 ]; do
+    sleep 0.5
+    if curl -s -m 3 -o "$_tmp" http://127.0.0.1:9090/connections 2>/dev/null; then
+      chains="$(_match_conn_chain "$_tmp" "$label" "$_ips")"
+      if [ "$chains" != "NO_CONN" ]; then
+        break
+      fi
+    else
+      chains="API_FAIL"
     fi
-    sleep 1
     _try=$((_try + 1))
   done
-  local chains
-  chains="$(curl -s -m 5 http://127.0.0.1:9090/connections 2>/dev/null \
-    | LABEL="$label" WANT="$want" python3 -c '
-import json,os,sys
-label=os.environ["LABEL"].lower(); want=os.environ["WANT"]
-try: d=json.load(sys.stdin)
-except Exception: print("API_FAIL"); raise SystemExit
-for c in d.get("connections",[]):
-    host=(c.get("metadata",{}).get("host") or "").lower()
-    if label in host:
-        print("|".join(c.get("chains") or [])); break
-else:
-    print("NO_CONN")
-')"
+  rm -f "$_tmp"
+  kill "$pid" 2>/dev/null || true
   wait "$pid" 2>/dev/null || true
   case "$chains" in
     *"$want"*) pass "$label chained via $want" ;;
@@ -119,23 +305,32 @@ exit_proof() {
 # reachability() retired: chain_assert + exit_proof cover the proof
 # (an HTTP status alone proves nothing about which exit was used).
 
-echo "== Egress: AI/Spotify must exit via Proton (US) =="
-exit_proof "chatgpt.com" "https://chatgpt.com/cdn-cgi/trace" "US"
-exit_proof "api.openai.com" "https://api.openai.com/cdn-cgi/trace" "US"
-chain_assert "open.spotify.com" "https://open.spotify.com/" "via-proton"
-chain_assert "gemini.google.com" "https://gemini.google.com/" "via-proton"
-chain_assert "speed.cloudflare.com" "https://speed.cloudflare.com/__down?bytes=4000000" "via-warp"
+echo "== Egress: preset routing proof =="
+# Dispatch AI/Spotify/default chain proofs from the validated PRESET so a
+# simple single-exit mode is not failed for missing split routing.
+case "$PRESET" in
+  full|split)
+    exit_proof "chatgpt.com" "https://chatgpt.com/cdn-cgi/trace" "US"
+    exit_proof "api.openai.com" "https://api.openai.com/cdn-cgi/trace" "US"
+    chain_assert "open.spotify.com" "https://open.spotify.com/" "via-proton"
+    chain_assert "gemini.google.com" "https://gemini.google.com/" "via-proton"
+    chain_assert "speed.cloudflare.com" "https://speed.cloudflare.com/__down?bytes=4000000" "via-warp"
+    ;;
+  proton)
+    exit_proof "chatgpt.com" "https://chatgpt.com/cdn-cgi/trace" "US"
+    exit_proof "api.openai.com" "https://api.openai.com/cdn-cgi/trace" "US"
+    chain_assert "speed.cloudflare.com" "https://speed.cloudflare.com/__down?bytes=4000000" "via-proton"
+    chain_assert "gemini.google.com" "https://gemini.google.com/" "via-proton"
+    ;;
+  warp)
+    _ai_trace="$(curl -sk -m 20 https://chatgpt.com/cdn-cgi/trace 2>/dev/null || true)"
+    printf '%s\n' "$_ai_trace" | grep -q '^warp=on' && pass "chatgpt.com egress warp=on (PRESET=warp, no Proton split)" || fail "chatgpt.com egress not WARP under PRESET=warp"
+    chain_assert "speed.cloudflare.com" "https://speed.cloudflare.com/__down?bytes=4000000" "via-warp"
+    ;;
+esac
 
 echo "== Free-NL provider exit (porn category, ADR-014) =="
-if [ "${FREE_US_ENABLED+x}" = "x" ] || [ "${FREE_US_URL+x}" = "x" ]; then
-  fail "legacy FREE_US_ENABLED/FREE_US_URL set; use FREE_NL_ENABLED/FREE_NL_URL (ADR-014)"
-  exit 1
-fi
-case "${FREE_NL_ENABLED:-1}" in
-  0|1) ;;
-  *) echo "ERROR: FREE_NL_ENABLED must be 0 or 1 (got '${FREE_NL_ENABLED:-}')" >&2; exit 1 ;;
-esac
-if [ "${FREE_NL_ENABLED:-1}" = "1" ]; then
+if [ "$FREE_NL_ENABLED" = "1" ]; then
   # Chain proof first: it exercises the lazy url-test group, which only
   # materializes its provider node list after first use since a restart.
   chain_assert "pornhub.com" "https://www.pornhub.com/" "via-free-nl"
@@ -159,6 +354,33 @@ else
     200) fail "FREE_NL_ENABLED=0 but via-free-nl group still present in live config (HTTP 200)" ;;
     *) fail "FREE_NL_ENABLED=0: unexpected controller response for via-free-nl (HTTP '${_free_nl_code:-err}')" ;;
   esac
+  # Provider absence is independent of the group: fail closed unless the
+  # /providers/proxies payload is a dict and free-nl is missing.
+  _free_nl_prov_tmp="$(mktemp)"
+  _free_nl_prov_code="$(curl -sS -o "$_free_nl_prov_tmp" -w '%{http_code}' -m 5 http://127.0.0.1:9090/providers/proxies || true)"
+  if [ "$_free_nl_prov_code" = "200" ]; then
+    if python3 - "$_free_nl_prov_tmp" <<'PY'
+import json, sys
+try:
+    with open(sys.argv[1], "r", encoding="utf-8") as fh:
+        data = json.load(fh)
+except (OSError, ValueError):
+    raise SystemExit(2)
+providers = data.get("providers") if isinstance(data, dict) else None
+if not isinstance(providers, dict):
+    raise SystemExit(2)
+if "free-nl" in providers:
+    raise SystemExit(1)
+PY
+    then
+      pass "FREE_NL_ENABLED=0: free-nl provider absent from /providers/proxies"
+    else
+      fail "FREE_NL_ENABLED=0 but free-nl provider still present or /providers/proxies payload invalid"
+    fi
+  else
+    fail "FREE_NL_ENABLED=0: free-nl provider check failed (HTTP '${_free_nl_prov_code:-err}', expected 200)"
+  fi
+  rm -f "$_free_nl_prov_tmp"
 fi
 # Verify retired US leftovers are absent regardless of FREE_NL_ENABLED (ADR-014).
 _free_us_proxy_code="$(curl -sS -o /dev/null -w '%{http_code}' -m 5 http://127.0.0.1:9090/proxies/via-free-us || true)"
@@ -196,11 +418,6 @@ else
 fi
 
 echo "== Ads blocking (category-ads-all, ADR-018) =="
-# Validate ADS_BLOCK_ENABLED toggle before querying controller (mirrors FREE_NL_ENABLED).
-case "${ADS_BLOCK_ENABLED:-1}" in
-  0|1) ;;
-  *) echo "ERROR: ADS_BLOCK_ENABLED must be 0 or 1 (got '${ADS_BLOCK_ENABLED:-}')" >&2; exit 1 ;;
-esac
 _ads_reject_check() {
   # Classify curl exit code and HTTP status for live REJECT proof:
   # only genuine TCP/TLS reject codes (7, 35, 52, 55, 56) with HTTP 000 pass.
@@ -286,14 +503,30 @@ rm -f "$_ads_prov_tmp"
 echo "== IPv6 =="
 _fwd6="$(sysctl -n net.ipv6.conf.all.forwarding 2>/dev/null || true)"
 if [ "$_fwd6" = "1" ]; then pass "IPv6 forwarding enabled (exit-node transit)"; else fail "IPv6 forwarding disabled (net.ipv6.conf.all.forwarding=${_fwd6:-unreadable})"; fi
-curl -6 -sk -m 15 https://www.cloudflare.com/cdn-cgi/trace 2>/dev/null | grep -q '^warp=on' && pass "IPv6 default egress warp=on" || fail "IPv6 default egress broken"
+# IPv6 default egress follows the same MATCH target as IPv4 for the preset.
+_cf6="$(curl -6 -sk -m 15 https://www.cloudflare.com/cdn-cgi/trace 2>/dev/null || true)"
+case "$PRESET" in
+  proton)
+    printf '%s\n' "$_cf6" | grep -q '^warp=off' && printf '%s\n' "$_cf6" | grep -q '^loc=US' && pass "IPv6 default egress warp=off loc=US" || fail "IPv6 default egress not Proton US"
+    ;;
+  *)
+    printf '%s\n' "$_cf6" | grep -q '^warp=on' && pass "IPv6 default egress warp=on" || fail "IPv6 default egress broken"
+    ;;
+esac
 _v6only="$(curl -6 -sk -m 20 https://ipv6.icanhazip.com 2>/dev/null || true)"
 if printf '%s' "$_v6only" | grep -q ':'; then pass "IPv6-only egress works (icanhazip -> $_v6only)"; else fail "IPv6-only egress failed (got '${_v6only:-empty}')"; fi
 CODE6="$(curl -6 -sk -m 15 -o /dev/null -w '%{http_code}' https://gemini.google.com/ 2>/dev/null || echo ERR)"
-case "$CODE6" in 200|301|302) pass "IPv6 Google reachable via-proton (HTTP $CODE6)";; *) fail "IPv6 Google check failed (HTTP $CODE6)";; esac
+_google6_via="via-proton"
+if [ "$PRESET" = "warp" ]; then _google6_via="via-warp"; fi
+case "$CODE6" in 200|301|302) pass "IPv6 Google reachable $_google6_via (HTTP $CODE6)";; *) fail "IPv6 Google check failed (HTTP $CODE6)";; esac
 _trace6="$(curl -6 -sk -m 20 https://chatgpt.com/cdn-cgi/trace 2>/dev/null || true)"
-_loc6="$(printf '%s\n' "$_trace6" | sed -n 's/^loc=//p' | head -1)"
-if [ "$_loc6" = "US" ]; then pass "IPv6 AI exit via-proton (chatgpt.com loc=US)"; else fail "IPv6 AI exit not US (chatgpt.com loc=${_loc6:-unreachable})"; fi
+# AI IPv6 exit: warp preset must stay on WARP; every other preset expects US.
+if [ "$PRESET" = "warp" ]; then
+  printf '%s\n' "$_trace6" | grep -q '^warp=on' && pass "IPv6 AI exit warp=on (PRESET=warp)" || fail "IPv6 AI exit not WARP under PRESET=warp"
+else
+  _loc6="$(printf '%s\n' "$_trace6" | sed -n 's/^loc=//p' | head -1)"
+  if [ "$_loc6" = "US" ]; then pass "IPv6 AI exit via-proton (chatgpt.com loc=US)"; else fail "IPv6 AI exit not US (chatgpt.com loc=${_loc6:-unreachable})"; fi
+fi
 _trace6d="$(curl -sk -m 20 https://chatgpt.com/cdn-cgi/trace 2>/dev/null || true)"
 _ip6d="$(printf '%s\n' "$_trace6d" | sed -n 's/^ip=//p' | head -1)"
 case "$_ip6d" in
@@ -323,10 +556,20 @@ else
 fi
 CNAME="$(docker ps --filter "name=${PROBE_CONTAINER:-parse}" --format '{{.Names}}' 2>/dev/null | head -1)"
 if [ -n "$CNAME" ]; then
-  if docker exec "$CNAME" node -e "fetch('http://1.1.1.1/cdn-cgi/trace').then(r=>r.text()).then(t=>console.log(t)).catch(e=>process.exit(3))" 2>/dev/null | grep -qx 'warp=on'; then
-    pass "container egress via WARP ($CNAME)"
+  _ctrace="$(docker exec "$CNAME" node -e "fetch('http://1.1.1.1/cdn-cgi/trace').then(r=>r.text()).then(t=>console.log(t)).catch(e=>process.exit(3))" 2>/dev/null || true)"
+  # Container MATCH follows the preset: proton must show Proton US, others WARP.
+  if [ "$PRESET" = "proton" ]; then
+    if printf '%s\n' "$_ctrace" | grep -qx 'warp=off' && printf '%s\n' "$_ctrace" | grep -qx 'loc=US'; then
+      pass "container egress via Proton US ($CNAME)"
+    else
+      fail "container egress not Proton US ($CNAME)"
+    fi
   else
-    fail "container egress not via WARP ($CNAME)"
+    if printf '%s\n' "$_ctrace" | grep -qx 'warp=on'; then
+      pass "container egress via WARP ($CNAME)"
+    else
+      fail "container egress not via WARP ($CNAME)"
+    fi
   fi
 else
   warn "no parse container found for egress test"
@@ -351,8 +594,21 @@ s.close()
     fail "real UDP/123 round-trip failed via $label ($host)"
   fi
 }
-udp_ntp_probe "time.cloudflare.com" "via-warp"
-udp_ntp_probe "time.google.com" "via-proton"
+# UDP labels name the outbound that carries unmatched vs Google destinations.
+case "$PRESET" in
+  proton)
+    udp_ntp_probe "time.cloudflare.com" "via-proton"
+    udp_ntp_probe "time.google.com" "via-proton"
+    ;;
+  warp)
+    udp_ntp_probe "time.cloudflare.com" "via-warp"
+    udp_ntp_probe "time.google.com" "via-warp"
+    ;;
+  *)
+    udp_ntp_probe "time.cloudflare.com" "via-warp"
+    udp_ntp_probe "time.google.com" "via-proton"
+    ;;
+esac
 _jout="$(journalctl -u mihomo --since "5 minutes ago" --no-pager 2>/dev/null || sudo -n journalctl -u mihomo --since "5 minutes ago" --no-pager 2>/dev/null || echo "__JOURNAL_UNREADABLE__")"
 if [ "$_jout" = "__JOURNAL_UNREADABLE__" ]; then
   fail "mihomo journal unreadable (cannot verify zero warning/error/fatal)"

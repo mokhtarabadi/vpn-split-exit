@@ -346,3 +346,18 @@ ships a release containing the fix, then pin that release instead.
 
 **Consequences:** Host processes, Docker containers, and Tailscale exit-node transit gain lightweight, low-false-positive ad blocking without touching `via-proton`, `via-warp`, `via-free-nl`, IPv6, or `redir-host` DNS. Live apply requires Manager-run `sudo bash mihomo/install-service.sh` and `bash mihomo/probe-mihomo.sh`. Rollback: `sudo ADS_BLOCK_ENABLED=0 bash mihomo/install-service.sh`, or revert the commit and re-run `install-service.sh`.
 
+## ADR-019 (2026-12-25): Selectable routing presets (full, proton, warp, split) and retaining ADR-011 DNS
+
+**Status:** Accepted (Manager-approved Option O1).
+
+**Context:** Operators needed a way to keep the existing full split-routing setup while switching the exit node on demand into simple single-exit modes (all-Proton or all-WARP with zero split rules) or a two-exit split mode (AI/Google/Spotify via Proton, rest via WARP, without Free-NL), with immediate live deployment of all-Proton and 100% IPv6 support intact. Moving DNS into Proton (`10.2.0.1#via-proton` or `dns.enable: false`) was empirically evaluated on `2026-12-25`: direct Cloudflare DoH (`ADR-011`) measured `88 ms` median (`40–120 ms`, `<1 ms` ARC cached) versus `635 ms` median HTTPS round-trip through US `via-proton`; official Proton docs conflict on IPv6 `AAAA` support over `10.2.0.1`; and `/etc/resolv.conf` points to Tailscale MagicDNS (`100.100.100.100`, `fd7a:115c:a1e0::53`) while Linux TUN `auto-route: true` defaults `dns-mode` to `hijack`, making `dns.enable: false` unsuitable.
+
+**Decision:**
+- Add `PRESET=full|proton|warp|split` (default `full`) across `mihomo/render-mihomo-config.sh`, `mihomo/install-service.sh`, and `mihomo/probe-mihomo.sh`, failing closed on unknown values or contradictory `FREE_NL_ENABLED=1` / `FREE_NL_URL` outside `full`.
+- Preserve 100% IPv6 (`ipv6: true`, `tun.inet6-address`, `SKIP_SYSTEM_IPV6_CHECK=1`, `ipv6-forwarding.conf`, `dns.ipv6: true`, `dns.ipv6-timeout: 300`, `ip-version: dual`), `ADR-011` direct Cloudflare DoH (`redir-host`), `cloudflared` UID exclusion, Docker bridge capture/exclusions, and all 11 infrastructure safety guards (SSH `:22`, Tailscale v4/v6, SNI relay `:443`, private v4/v6 CIDRs) across every preset.
+- In simple presets (`proton`, `warp`), emit only the active upstream outbound, default `ADS_BLOCK_ENABLED` to `0` (opt-in `1`), omit `rule-providers:` when empty, and disable `sniffer` and `disable-qtype-65` unless `ADS_BLOCK_ENABLED=1`.
+- Scope secret readability checks in `mihomo/install-service.sh` and `render-mihomo-config.sh` to the preset's required outbounds, and extend `mihomo/probe-mihomo.sh` to verify preset-specific outbounds (including HTTP 404 absence of unused outbounds), IPv4/IPv6 egress, container egress, and UDP/123.
+- Keep `ts-relay/clients/mihomo-tailscale.yaml` unchanged; Tailscale clients automatically inherit the active server preset for foreign traffic.
+
+**Consequences:** Operators can preview, deploy, and probe any of the four presets with a single `PRESET=...` env var (`sudo PRESET=proton bash mihomo/install-service.sh` and `PRESET=proton bash mihomo/probe-mihomo.sh`), keeping fast `ADR-011` DNS and proven IPv6 `AAAA` resolution everywhere. Rollback: `sudo PRESET=full bash mihomo/install-service.sh`, or revert the commit and re-run `install-service.sh`.
+

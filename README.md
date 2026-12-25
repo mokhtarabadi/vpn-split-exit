@@ -38,6 +38,7 @@ Docker ────┘                                          ├─► via-wa
    ```bash
    sudo bash mihomo/install-service.sh
    ```
+   Select a routing preset via `PRESET=full|proton|warp|split` (default `full`; e.g., `sudo PRESET=proton bash mihomo/install-service.sh` then `PRESET=proton bash mihomo/probe-mihomo.sh`). See `mihomo/README.md` and `mihomo/DECISIONS.md` (ADR-019).
    On a fresh host where `mihomo.service` is not yet active, open a second SSH session to confirm no lockout, then run:
    ```bash
    sudo systemctl enable --now mihomo.service

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Sibling Docs: mihomo/README.md | Decisions: mihomo/DECISIONS.md
-# Generates the full-switch Mihomo config (Proton as a native WireGuard
-# outbound, WARP as a native Mihomo MASQUE outbound; real keys only in the
-# root-owned render). DRY_RUN=1 prints masked config.
+# Generates the full-switch Mihomo config for selectable routing presets
+# (PRESET=full|proton|warp|split, default full; ADR-019). Real keys live only
+# in the root-owned render. DRY_RUN=1 prints masked config.
 set -euo pipefail
 
 _on_err() {
@@ -21,41 +21,99 @@ AUTO_REDIRECT="${AUTO_REDIRECT:-false}"
 STRICT_ROUTE="${STRICT_ROUTE:-false}"
 PROTON_CONF="${PROTON_CONF:-/etc/wireguard/proton.conf}"
 USQUE_CONF="${USQUE_CONF:-/etc/usque/config.json}"
-# Optional third exit (ADR-014): Netherlands clash subscription for the porn
-# category + BitTorrent signals. No type filter: every proxy in that file is
-# eligible. FREE_NL_ENABLED=0 drops every free-nl block.
-FREE_NL_ENABLED="${FREE_NL_ENABLED:-1}"
-FREE_NL_URL="${FREE_NL_URL:-https://raw.githubusercontent.com/Au1rxx/free-vpn-subscriptions/main/output/country/NL/clash-0001.yaml}"
-case "$FREE_NL_ENABLED" in
-  0|1) ;;
-  *) echo "ERROR: FREE_NL_ENABLED must be 0 or 1 (got '$FREE_NL_ENABLED')" >&2; exit 1 ;;
+# Selectable routing preset (ADR-019):
+#   full   - default: ads REJECT, AI/Google/Spotify via Proton, porn/torrent via Free-NL, MATCH WARP
+#   proton - simple all-Proton: zero split rules (ads opt-in), MATCH via-proton
+#   warp   - simple all-WARP: zero split rules (ads opt-in), MATCH via-warp
+#   split  - AI/Google/Spotify via Proton, ads REJECT, MATCH via-warp (no Free-NL)
+PRESET="${PRESET:-full}"
+case "$PRESET" in
+  full|proton|warp|split) ;;
+  *) echo "ERROR: PRESET must be one of full, proton, warp, split (got '$PRESET')" >&2; exit 1 ;;
 esac
-# Reject retired US env gates (ADR-014) so callers cannot silently fail open
-# to the Netherlands free exit when trying to disable or override the old exit.
+# Reject retired US env gates (ADR-014) across every preset so callers cannot
+# silently fail open when trying to disable or override the retired US exit.
 if [ "${FREE_US_ENABLED+x}" = "x" ] || [ "${FREE_US_URL+x}" = "x" ]; then
   echo "ERROR: FREE_US_ENABLED and FREE_US_URL were replaced by FREE_NL_ENABLED and FREE_NL_URL (ADR-014)" >&2
   exit 1
 fi
-# Validate FREE_NL_URL before unquoted YAML interpolation to block scheme errors
-# and YAML key/comment injection (including newlines caught by [[:space:]]).
-case "$FREE_NL_URL" in
-  http://*|https://*) ;;
-  *) echo "ERROR: FREE_NL_URL must start with http:// or https:// (got '$FREE_NL_URL')" >&2; exit 1 ;;
-esac
-case "$FREE_NL_URL" in
-  *[[:space:]\"\'#\\]*)
-    echo "ERROR: FREE_NL_URL must not contain whitespace, quotes, '#', or backslashes" >&2
+# Optional third exit (ADR-014): supported only with PRESET=full. Non-full
+# presets fail closed if FREE_NL_ENABLED is set to anything other than 0 or if
+# FREE_NL_URL is supplied, preventing silent ignore of caller intent.
+if [ "$PRESET" = "full" ]; then
+  FREE_NL_ENABLED="${FREE_NL_ENABLED:-1}"
+  FREE_NL_URL="${FREE_NL_URL:-https://raw.githubusercontent.com/Au1rxx/free-vpn-subscriptions/main/output/country/NL/clash-0001.yaml}"
+  case "$FREE_NL_ENABLED" in
+    0|1) ;;
+    *) echo "ERROR: FREE_NL_ENABLED must be 0 or 1 (got '$FREE_NL_ENABLED')" >&2; exit 1 ;;
+  esac
+  # Validate FREE_NL_URL before unquoted YAML interpolation to block scheme errors
+  # and YAML key/comment injection (including newlines caught by [[:space:]]).
+  case "$FREE_NL_URL" in
+    http://*|https://*) ;;
+    *) echo "ERROR: FREE_NL_URL must start with http:// or https:// (got '$FREE_NL_URL')" >&2; exit 1 ;;
+  esac
+  case "$FREE_NL_URL" in
+    *[[:space:]\"\'#\\]*)
+      echo "ERROR: FREE_NL_URL must not contain whitespace, quotes, '#', or backslashes" >&2
+      exit 1
+      ;;
+  esac
+else
+  if [ "${FREE_NL_ENABLED+x}" = "x" ] && [ "$FREE_NL_ENABLED" != "0" ]; then
+    echo "ERROR: FREE_NL_ENABLED='$FREE_NL_ENABLED' is only supported with PRESET=full (got PRESET='$PRESET')" >&2
     exit 1
-    ;;
+  fi
+  if [ "${FREE_NL_URL+x}" = "x" ]; then
+    echo "ERROR: FREE_NL_URL is only supported with PRESET=full (got PRESET='$PRESET')" >&2
+    exit 1
+  fi
+  FREE_NL_ENABLED="0"
+  FREE_NL_URL=""
+fi
+# Server-side ad blocking (ADR-018/019): defaults on in full/split and off in
+# simple proton/warp presets so simple mode emits zero external rule-providers
+# unless the operator explicitly opts in with ADS_BLOCK_ENABLED=1.
+case "$PRESET" in
+  full|split) _default_ads="1" ;;
+  proton|warp) _default_ads="0" ;;
 esac
-# Server-side ad blocking (ADR-018): MetaCubeX/meta-rules-dat binary .mrs
-# domain rule-set rejected after physical/Tailscale/private guards and before
-# AI/Google/Spotify rules. ADS_BLOCK_ENABLED=0 drops both provider and rule.
-ADS_BLOCK_ENABLED="${ADS_BLOCK_ENABLED:-1}"
+ADS_BLOCK_ENABLED="${ADS_BLOCK_ENABLED:-$_default_ads}"
 case "$ADS_BLOCK_ENABLED" in
   0|1) ;;
   *) echo "ERROR: ADS_BLOCK_ENABLED must be 0 or 1 (got '$ADS_BLOCK_ENABLED')" >&2; exit 1 ;;
 esac
+# Derive preset capabilities so outbounds, secret parsing, sniffer, and rules
+# stay consistent from one single source of truth.
+USE_PROTON=0
+USE_WARP=0
+USE_SPLIT_RULES=0
+MATCH_TARGET=""
+case "$PRESET" in
+  full|split)
+    USE_PROTON=1
+    USE_WARP=1
+    USE_SPLIT_RULES=1
+    MATCH_TARGET="via-warp"
+    ;;
+  proton)
+    USE_PROTON=1
+    MATCH_TARGET="via-proton"
+    ;;
+  warp)
+    USE_WARP=1
+    MATCH_TARGET="via-warp"
+    ;;
+esac
+# Sniffing + qtype-65 stripping are required whenever domain-based routing or
+# domain ad blocking is active; simple single-exit presets disable both for
+# lower latency and native ECH passthrough (ADR-013/019).
+USE_SNIFFER=0
+DISABLE_QTYPE_65="false"
+if [ "$USE_SPLIT_RULES" = "1" ] || [ "$ADS_BLOCK_ENABLED" = "1" ]; then
+  USE_SNIFFER=1
+  DISABLE_QTYPE_65="true"
+fi
 DUMMY_KEY="AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
 P_PRIV="$DUMMY_KEY"
 P_PUB="$DUMMY_KEY"
@@ -181,15 +239,21 @@ emit_config() {
     exclude_uid_line="  exclude-uid: [$_exclude_uids]"
   fi
   local include_tun_line="  include-interface: [lo, $TS_IFACE$DOCKER_IFACE_SUFFIX]"
-  parse_proton
-  parse_warp_masque
-  if [ "$DRY_RUN" != "1" ] && [ "$P_PRIV" = "$DUMMY_KEY" ]; then
-    echo "ERROR: Proton private key not readable from $PROTON_CONF (real render requires it; dummy fallback is preview-only)" >&2
-    exit 1
+  # Parse and require only the secret files the active preset actually uses
+  # (ADR-019). Unused upstreams stay on dummy keys and are omitted from YAML.
+  if [ "$USE_PROTON" = "1" ]; then
+    parse_proton
+    if [ "$DRY_RUN" != "1" ] && [ "$P_PRIV" = "$DUMMY_KEY" ]; then
+      echo "ERROR: Proton private key not readable from $PROTON_CONF (real render requires it; dummy fallback is preview-only)" >&2
+      exit 1
+    fi
   fi
-  if [ "$DRY_RUN" != "1" ] && { [ "$W_PRIV" = "$DUMMY_KEY" ] || [ "$W_PUB" = "$DUMMY_KEY" ]; }; then
-    echo "ERROR: WARP MASQUE keys not readable from $USQUE_CONF (real render requires them; dummy fallback is preview-only)" >&2
-    exit 1
+  if [ "$USE_WARP" = "1" ]; then
+    parse_warp_masque
+    if [ "$DRY_RUN" != "1" ] && { [ "$W_PRIV" = "$DUMMY_KEY" ] || [ "$W_PUB" = "$DUMMY_KEY" ]; }; then
+      echo "ERROR: WARP MASQUE keys not readable from $USQUE_CONF (real render requires them; dummy fallback is preview-only)" >&2
+      exit 1
+    fi
   fi
   # ADR-014 optional free-NL exit: provider + url-test group, porn rule
   # provider, and torrent-signal rules. Empty when FREE_NL_ENABLED=0 so the
@@ -262,7 +326,7 @@ ADS_PROV_EOF
     ads_rules_block='  - RULE-SET,category-ads-all,REJECT'
   fi
 cat <<YAML_EOF
-# Generated by render-mihomo-config.sh — full-switch (secrets only in root-owned real render; DRY_RUN masked).
+# Generated by render-mihomo-config.sh — preset=$PRESET ads=$ADS_BLOCK_ENABLED free_nl=$FREE_NL_ENABLED (secrets only in root-owned real render; DRY_RUN masked).
 mode: rule
 log-level: info
 ipv6: true
@@ -292,6 +356,11 @@ YAML_EOF
 cat <<YAML_EOF
   route-exclude-address:
 $ROUTE_EXCLUDE_ITEMS
+YAML_EOF
+  # Sniffer stays on whenever domain rules or ads need SNI; simple single-exit
+  # presets emit a disabled block so ECH can pass through (ADR-013/019).
+  if [ "$USE_SNIFFER" = "1" ]; then
+    cat <<'SNIFFER_ON_EOF'
 
 sniffer:
   enable: true
@@ -308,6 +377,17 @@ sniffer:
     HTTP:
       ports: [80, 8080, 8880]
       override-destination: true
+SNIFFER_ON_EOF
+  else
+    cat <<'SNIFFER_OFF_EOF'
+
+sniffer:
+  enable: false
+SNIFFER_OFF_EOF
+  fi
+  # ADR-011 direct Cloudflare DoH stays identical across every preset.
+  # disable-qtype-65 couples to the same domain-rule gate as the sniffer.
+  cat <<YAML_EOF
 
 dns:
   enable: true
@@ -324,9 +404,13 @@ dns:
   direct-nameserver: [1.1.1.1, 1.0.0.1]
   direct-nameserver-follow-policy: false
   proxy-server-nameserver: [1.1.1.1, 1.0.0.1]
-  disable-qtype-65: true
+  disable-qtype-65: $DISABLE_QTYPE_65
 
 proxies:
+YAML_EOF
+  # Emit only the upstream outbounds required by the active preset (ADR-019).
+  if [ "$USE_PROTON" = "1" ]; then
+    cat <<YAML_EOF
   - name: via-proton
     type: wireguard
     interface-name: $PHYS_IFACE
@@ -342,6 +426,10 @@ proxies:
         port: $P_PORT
         public-key: $P_PUB
         allowed-ips: ['0.0.0.0/0', '::/0']
+YAML_EOF
+  fi
+  if [ "$USE_WARP" = "1" ]; then
+    cat <<YAML_EOF
   - name: via-warp
     type: masque
     interface-name: $PHYS_IFACE
@@ -354,10 +442,21 @@ proxies:
     mtu: $W_MTU
     udp: true
     ip-version: dual
+YAML_EOF
+  fi
+  cat <<YAML_EOF
   - {name: via-physical, type: direct, interface-name: $PHYS_IFACE, ip-version: dual}
   - {name: via-tailscale, type: direct, interface-name: $TS_IFACE, ip-version: dual}
-$free_nl_block
-rule-providers:
+YAML_EOF
+  # Free-NL provider and url-test group exist only when PRESET=full enables them.
+  if [ -n "$free_nl_block" ]; then
+    printf '%s\n' "$free_nl_block"
+  fi
+  # Build rule-providers only for active domain sets. Simple presets with ads
+  # off omit the entire rule-providers key so Mihomo does not fetch unused lists.
+  local rule_providers_block=""
+  if [ "$USE_SPLIT_RULES" = "1" ]; then
+    rule_providers_block="$(cat <<'SPLIT_RP_EOF'
   openai:
     type: http
     behavior: domain
@@ -390,8 +489,30 @@ rule-providers:
     proxy: DIRECT
     path: ./rules/spotify.mrs
     url: https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/spotify.mrs
-$ads_provider_block
-$free_nl_porn_block
+SPLIT_RP_EOF
+)"
+  fi
+  if [ -n "$ads_provider_block" ]; then
+    if [ -n "$rule_providers_block" ]; then
+      rule_providers_block="${rule_providers_block}
+${ads_provider_block}"
+    else
+      rule_providers_block="$ads_provider_block"
+    fi
+  fi
+  if [ -n "$free_nl_porn_block" ]; then
+    if [ -n "$rule_providers_block" ]; then
+      rule_providers_block="${rule_providers_block}
+${free_nl_porn_block}"
+    else
+      rule_providers_block="$free_nl_porn_block"
+    fi
+  fi
+  if [ -n "$rule_providers_block" ]; then
+    printf 'rule-providers:\n%s\n' "$rule_providers_block"
+  fi
+  # Infrastructure guards are mandatory on every preset, including simple modes.
+  cat <<'RULES_GUARD_EOF'
 rules:
   - SRC-PORT,22,via-physical
   - DOMAIN-SUFFIX,ts.net,via-tailscale
@@ -404,7 +525,13 @@ rules:
   - IP-CIDR6,::1/128,via-physical,no-resolve
   - IP-CIDR6,fe80::/10,via-physical,no-resolve
   - IP-CIDR6,fc00::/7,via-physical,no-resolve          # after the Tailscale /48 above
-$ads_rules_block
+RULES_GUARD_EOF
+  if [ -n "$ads_rules_block" ]; then
+    printf '%s\n' "$ads_rules_block"
+  fi
+  # Domain split rules apply only to full and split presets (ADR-019).
+  if [ "$USE_SPLIT_RULES" = "1" ]; then
+    cat <<'SPLIT_RULES_EOF'
   - DOMAIN-SUFFIX,openai.com,via-proton
   - DOMAIN-SUFFIX,chatgpt.com,via-proton
   - DOMAIN-SUFFIX,anthropic.com,via-proton
@@ -418,9 +545,12 @@ $ads_rules_block
   - RULE-SET,google,via-proton
   - RULE-SET,spotify,via-proton
   - GEOIP,google,via-proton,no-resolve
-$free_nl_rules_block
-  - MATCH,via-warp
-YAML_EOF
+SPLIT_RULES_EOF
+  fi
+  if [ -n "$free_nl_rules_block" ]; then
+    printf '%s\n' "$free_nl_rules_block"
+  fi
+  printf '  - MATCH,%s\n' "$MATCH_TARGET"
 }
 
 if [ "$DRY_RUN" = "1" ]; then
@@ -436,7 +566,7 @@ emit_config > "$TMP_FILE"
 chmod 600 "$TMP_FILE"
 mv "$TMP_FILE" "$OUT"
 trap - EXIT
-echo "Rendered $OUT (physical subnet: $ENS3_SUBNET)"
+echo "Rendered $OUT (preset: $PRESET, physical subnet: $ENS3_SUBNET)"
 
 BIN="${MIHOMO_BIN:-}"
 if [ -z "$BIN" ]; then

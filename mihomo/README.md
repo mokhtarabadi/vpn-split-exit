@@ -43,6 +43,19 @@ operators (ADR-012). Real keys exist only in the root-owned
 `/etc/mihomo/config.yaml` (mode 600) rendered by the Manager-run render step.
 Dry-runs are always masked.
 
+## Presets (ADR-019)
+
+`PRESET=full|proton|warp|split` (default `full`) selects the server routing shape. `ADR-011` direct Cloudflare DoH (`redir-host`) and full IPv6 stay unchanged on every preset.
+
+| Preset | Outbounds | Split rules | `ADS_BLOCK_ENABLED` default | Sniffer | DNS |
+|---|---|---|---|---|---|
+| `full` (default) | `via-proton`, `via-warp`, `via-free-nl` | ads `REJECT`, AI/Google/Spotify → `via-proton`, porn/torrent → `via-free-nl`, `MATCH,via-warp` | `1` | on | ADR-011 kept |
+| `proton` | `via-proton` | none (`MATCH,via-proton`) | `0` (opt-in `1`) | off unless ads `1` | ADR-011 kept |
+| `warp` | `via-warp` | none (`MATCH,via-warp`) | `0` (opt-in `1`) | off unless ads `1` | ADR-011 kept |
+| `split` | `via-proton`, `via-warp` | ads `REJECT`, AI/Google/Spotify → `via-proton`, `MATCH,via-warp` (no Free-NL) | `1` | on | ADR-011 kept |
+
+Every preset keeps the 11 infrastructure guards, Docker bridge capture, and `cloudflared` UID exclusion.
+
 ## IPv6 (full dual-stack required)
 
 Host physical interface has no global IPv6; tunnels provide it. Mihomo
@@ -82,13 +95,16 @@ the complete flag set is mandatory (see DECISIONS ADR-002 and ADR-011):
 ```bash
 # Masked preview (no writes, no root)
 DRY_RUN=1 bash mihomo/render-mihomo-config.sh
+DRY_RUN=1 PRESET=proton bash mihomo/render-mihomo-config.sh
 
 # One-shot install + validate + restart (idempotent, self-diagnosing)
 sudo bash mihomo/install-service.sh
+sudo PRESET=proton bash mihomo/install-service.sh
 
 # Verify
 systemctl is-active mihomo.service
 bash mihomo/probe-mihomo.sh
+PRESET=proton bash mihomo/probe-mihomo.sh
 
 # Rollback -> raw direct egress
 sudo systemctl disable --now mihomo.service

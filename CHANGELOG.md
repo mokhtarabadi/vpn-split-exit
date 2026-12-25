@@ -35,6 +35,7 @@
 
 - `ts-relay/clients/`: optional systemd unit + installer for running the Tailscale client config on a Linux host (`mihomo-tailscale.service`, `install-client-service.sh`; repo-only, validate-only by default, conflicts with the exit-node unit).
 - Task 11 (`mihomo/` and `ts-relay/` ad blocking, server ADR-018 / client ADR-006): added `MetaCubeX/meta-rules-dat` `category-ads-all.mrs` rule-provider and `RULE-SET,category-ads-all,REJECT` to `mihomo/render-mihomo-config.sh` (placed after physical/Tailscale/private guards and before AI/Google/Spotify, gated by `ADS_BLOCK_ENABLED`, default `1`), mirrored in `mihomo/config.example.yaml`, added `/providers/rules` and live `doubleclick.net` reject checks to `mihomo/probe-mihomo.sh`, confirmed `Chocolate4U/Iran-clash-rules` `category-ads-all` ahead of `ir`/`ircidr` in `ts-relay/clients/mihomo-tailscale.yaml`, and synced slice docs.
+- Task 12 (`mihomo/` routing presets, ADR-019): added `PRESET=full|proton|warp|split` (default `full`) across `mihomo/render-mihomo-config.sh`, `mihomo/install-service.sh`, and `mihomo/probe-mihomo.sh` with preset-scoped outbounds and credential checks, coupled `sniffer`/`disable-qtype-65` toggling, preserved 100% IPv6 + 11 infrastructure guards + `ADR-011` DoH DNS across all presets, and synced docs.
 
 ### Changed
 

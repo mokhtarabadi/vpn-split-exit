@@ -5,6 +5,13 @@
 # Must run as root (sudo bash mihomo/install-service.sh from repo root).
 set -euo pipefail
 
+# Validate routing preset early (ADR-019) before any host checks or root render.
+PRESET="${PRESET:-full}"
+case "$PRESET" in
+  full|proton|warp|split) ;;
+  *) echo "ERROR: PRESET must be one of full, proton, warp, split (got '$PRESET')" >&2; exit 1 ;;
+esac
+
 [ "$(id -u)" -eq 0 ] || { echo "ERROR: must run as root" >&2; exit 1; }
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -38,12 +45,26 @@ fi
 
 install -d -m 0700 /etc/mihomo /etc/mihomo/rules /etc/mihomo/providers
 
-# WARP egress uses Mihomo's native type: masque outbound (ADR-010) reading
-# root-owned /etc/usque/config.json; no separate usque-warp-socks daemon.
-[ -r /etc/usque/config.json ] || {
-  echo "ERROR: /etc/usque/config.json missing (WARP MASQUE account data)." >&2
-  exit 1
-}
+PROTON_CONF="${PROTON_CONF:-/etc/wireguard/proton.conf}"
+USQUE_CONF="${USQUE_CONF:-/etc/usque/config.json}"
+# Verify only the secret files required by the selected preset (ADR-019) so
+# proton-only or warp-only installs do not depend on unused upstream credentials.
+case "$PRESET" in
+  full|proton|split)
+    [ -r "$PROTON_CONF" ] || {
+      echo "ERROR: $PROTON_CONF missing (Proton WireGuard account data required for PRESET=$PRESET)." >&2
+      exit 1
+    }
+    ;;
+esac
+case "$PRESET" in
+  full|warp|split)
+    [ -r "$USQUE_CONF" ] || {
+      echo "ERROR: $USQUE_CONF missing (WARP MASQUE account data required for PRESET=$PRESET)." >&2
+      exit 1
+    }
+    ;;
+esac
 # Service user must exist before any chown below (fresh-host safe).
 if ! id -u cloudflared >/dev/null 2>&1; then
   useradd --system --no-create-home --shell /usr/sbin/nologin cloudflared
@@ -66,11 +87,11 @@ if systemctl is-active --quiet cloudflared.service 2>/dev/null; then
   echo "cloudflared picked up new user/exclusions: $(systemctl is-active cloudflared.service)"
 fi
 
-echo "Rendering real config (Proton WG + native WARP MASQUE) ..."
-if ! OUT=/etc/mihomo/config.yaml MIHOMO_BIN=/usr/local/bin/mihomo bash "$SCRIPT_DIR/render-mihomo-config.sh"; then
-  cat >&2 <<'RENDER_FAIL'
+echo "Rendering real config (preset=$PRESET) ..."
+if ! PRESET="$PRESET" OUT=/etc/mihomo/config.yaml MIHOMO_BIN=/usr/local/bin/mihomo bash "$SCRIPT_DIR/render-mihomo-config.sh"; then
+  cat >&2 <<RENDER_FAIL
 ERROR: render step failed; unit was NOT installed and routing was NOT enabled.
-Fix the cause above, then re-run: sudo bash mihomo/install-service.sh
+Fix the cause above, then re-run: sudo PRESET=$PRESET bash mihomo/install-service.sh
 Nothing in the kernel tunnels was touched.
 RENDER_FAIL
   exit 1
@@ -108,12 +129,14 @@ if [ "$(systemctl is-active mihomo.service 2>/dev/null)" = "active" ]; then
   systemctl is-active --quiet mihomo
   rm -f /etc/mihomo/providers/free-us.yaml
   ip -o link show mihomo0 >/dev/null 2>&1 && echo "TUN mihomo0 present" || echo "WARN: mihomo0 absent (journalctl -u mihomo -n 50)"
+  echo "Verify with: PRESET=$PRESET bash mihomo/probe-mihomo.sh"
 elif [ "${ENABLE_MIHOMO:-0}" = "1" ]; then
   systemctl enable --now mihomo.service
   # Delete the retired US provider cache only after the unit starts cleanly.
   systemctl is-active --quiet mihomo
   rm -f /etc/mihomo/providers/free-us.yaml
   echo "mihomo.service enabled and started."
+  echo "Verify with: PRESET=$PRESET bash mihomo/probe-mihomo.sh"
 else
   cat <<'NEXT_STEPS'
 Validate-only install complete. Routing is NOT enabled yet.
@@ -122,7 +145,11 @@ Before enabling:
   2. Verify current session still works after step 1.
 Then enable:
   sudo systemctl enable --now mihomo.service
-  bash mihomo/probe-mihomo.sh
+NEXT_STEPS
+  # Keep the heredoc single-quoted so the rest of NEXT_STEPS stays literal,
+  # then print the matching probe command with the active PRESET expanded.
+  printf '  PRESET=%s bash mihomo/probe-mihomo.sh\n' "$PRESET"
+  cat <<'NEXT_STEPS'
 Rollback at any time:
   sudo systemctl disable --now mihomo.service
 NEXT_STEPS
