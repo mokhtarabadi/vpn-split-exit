@@ -412,18 +412,25 @@ dns:
     '+.tailscale.com': [1.1.1.1, 1.0.0.1]
     '+.tailscale.io': [1.1.1.1, 1.0.0.1]
 YAML_EOF
-  # In full and split presets, resolve Proton-routed AI, Google, and Spotify
-  # domains via #via-proton so their DNS matches their US Proton exit (ADR-021).
+  # In full and split presets, resolve Proton-routed AI (OpenAI, Anthropic,
+  # Grok/xAI), Google, and Spotify domains via #via-proton so their DNS matches
+  # their US Proton exit (ADR-021/023). x.com and twitter.com stay on default WARP.
   if [ "$USE_SPLIT_RULES" = "1" ]; then
     cat <<'SPLIT_DNS_POLICY_EOF'
     'rule-set:openai': [1.1.1.1#via-proton, 1.0.0.1#via-proton]
     'rule-set:anthropic': [1.1.1.1#via-proton, 1.0.0.1#via-proton]
+    'rule-set:xai': [1.1.1.1#via-proton, 1.0.0.1#via-proton]
     'rule-set:google': [1.1.1.1#via-proton, 1.0.0.1#via-proton]
     'rule-set:spotify': [1.1.1.1#via-proton, 1.0.0.1#via-proton]
     '+.openai.com': [1.1.1.1#via-proton, 1.0.0.1#via-proton]
     '+.chatgpt.com': [1.1.1.1#via-proton, 1.0.0.1#via-proton]
     '+.anthropic.com': [1.1.1.1#via-proton, 1.0.0.1#via-proton]
     '+.claude.ai': [1.1.1.1#via-proton, 1.0.0.1#via-proton]
+    '+.grok.com': [1.1.1.1#via-proton, 1.0.0.1#via-proton]
+    '+.x.ai': [1.1.1.1#via-proton, 1.0.0.1#via-proton]
+    '+.grok.x.com': [1.1.1.1#via-proton, 1.0.0.1#via-proton]
+    '+.grokbot.com': [1.1.1.1#via-proton, 1.0.0.1#via-proton]
+    '+.grokipedia.com': [1.1.1.1#via-proton, 1.0.0.1#via-proton]
     '+.gemini.google.com': [1.1.1.1#via-proton, 1.0.0.1#via-proton]
     '+.googleapis.com': [1.1.1.1#via-proton, 1.0.0.1#via-proton]
     '+.spotify.com': [1.1.1.1#via-proton, 1.0.0.1#via-proton]
@@ -506,6 +513,14 @@ YAML_EOF
     proxy: DIRECT
     path: ./rules/anthropic.mrs
     url: https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/anthropic.mrs
+  xai:
+    type: http
+    behavior: domain
+    format: mrs
+    interval: 86400
+    proxy: DIRECT
+    path: ./rules/xai.mrs
+    url: https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/xai.mrs
   google:
     type: http
     behavior: domain
@@ -562,19 +577,26 @@ RULES_GUARD_EOF
   if [ -n "$ads_rules_block" ]; then
     printf '%s\n' "$ads_rules_block"
   fi
-  # Domain split rules apply only to full and split presets (ADR-019).
+  # Domain split rules apply only to full and split presets (ADR-019/023).
+  # Grok/xAI are pinned explicitly without pulling x.com or twitter.com onto Proton.
   if [ "$USE_SPLIT_RULES" = "1" ]; then
     cat <<'SPLIT_RULES_EOF'
   - DOMAIN-SUFFIX,openai.com,via-proton
   - DOMAIN-SUFFIX,chatgpt.com,via-proton
   - DOMAIN-SUFFIX,anthropic.com,via-proton
   - DOMAIN-SUFFIX,claude.ai,via-proton
+  - DOMAIN-SUFFIX,grok.com,via-proton
+  - DOMAIN-SUFFIX,x.ai,via-proton
+  - DOMAIN-SUFFIX,grok.x.com,via-proton
+  - DOMAIN-SUFFIX,grokbot.com,via-proton
+  - DOMAIN-SUFFIX,grokipedia.com,via-proton
   - DOMAIN-SUFFIX,gemini.google.com,via-proton
   - DOMAIN-SUFFIX,googleapis.com,via-proton
   - DOMAIN-SUFFIX,spotify.com,via-proton
   - DOMAIN-SUFFIX,scdn.co,via-proton
   - RULE-SET,openai,via-proton
   - RULE-SET,anthropic,via-proton
+  - RULE-SET,xai,via-proton
   - RULE-SET,google,via-proton
   - RULE-SET,spotify,via-proton
   - GEOIP,google,via-proton,no-resolve

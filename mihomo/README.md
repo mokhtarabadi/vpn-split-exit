@@ -23,8 +23,8 @@ Mihomo decides every route and transports both tunnels in one process.
 
 | Traffic | Exit | Mechanism |
 |---|---|---|
-| Ads & trackers | REJECT (immediate) | RULE-SET provider category-ads-all (MetaCubeX .mrs) after physical/Tailscale/private guards and before AI/Google/Spotify; disable with ADS_BLOCK_ENABLED=0 (ADR-018) |
-| AI services (OpenAI/ChatGPT, Anthropic/Claude, Gemini) | Proton US via WireGuard outbound `via-proton` | inline suffixes + RULE-SET providers `openai`, `anthropic`, `google` |
+| Ads & trackers | REJECT (immediate) | RULE-SET provider category-ads-all (MetaCubeX .mrs) after physical/Tailscale/private guards and before AI/Google/Spotify/Grok/xAI; disable with ADS_BLOCK_ENABLED=0 (ADR-018) |
+| AI services (OpenAI/ChatGPT, Anthropic/Claude, Gemini, Grok/xAI) | Proton US via WireGuard outbound `via-proton` | inline suffixes + RULE-SET providers `openai`, `anthropic`, `xai`, `google`; `x.com` and `twitter.com` stay on `via-warp` (ADR-023) |
 | Google services | Proton | RULE-SET `google` + `GEOIP,google,no-resolve` belt-and-braces |
 | Spotify | Proton | inline suffixes + RULE-SET `spotify` |
 | SSH :22 replies/control | Physical `ens3` | `SRC-PORT,22` rule (Mihomo owns replies; kernel marks retired) |
@@ -49,10 +49,10 @@ Dry-runs are always masked.
 
 | Preset | Outbounds | Split rules | `ADS_BLOCK_ENABLED` default | Sniffer | DNS |
 |---|---|---|---|---|---|
-| `full` (default) | `via-proton`, `via-warp`, `via-free-nl` | ads `REJECT`, AI/Google/Spotify → `via-proton`, porn/torrent → `via-free-nl`, `MATCH,via-warp` | `1` | on | `#via-warp` + split `#via-proton` (ADR-021) |
+| `full` (default) | `via-proton`, `via-warp`, `via-free-nl` | ads `REJECT`, AI/Google/Spotify/Grok/xAI → `via-proton`, porn/torrent → `via-free-nl`, `MATCH,via-warp` | `1` | on | `#via-warp` + split `#via-proton` (ADR-021) |
 | `proton` | `via-proton` | none (`MATCH,via-proton`) | `0` (opt-in `1`) | off unless ads `1` | `#via-proton` (ADR-021) |
 | `warp` | `via-warp` | none (`MATCH,via-warp`) | `0` (opt-in `1`) | off unless ads `1` | `#via-warp` (ADR-021) |
-| `split` | `via-proton`, `via-warp` | ads `REJECT`, AI/Google/Spotify → `via-proton`, `MATCH,via-warp` (no Free-NL) | `1` | on | `#via-warp` + split `#via-proton` (ADR-021) |
+| `split` | `via-proton`, `via-warp` | ads `REJECT`, AI/Google/Spotify/Grok/xAI → `via-proton`, `MATCH,via-warp` (no Free-NL) | `1` | on | `#via-warp` + split `#via-proton` (ADR-021) |
 
 Every preset keeps the 11 infrastructure guards, Docker bridge capture, and `cloudflared` UID exclusion.
 
@@ -124,6 +124,6 @@ sudo systemctl disable --now mihomo.service
   TUN table (loop avoidance, ADR-006/010).
 - `route-exclude-address` always contains the physical subnet and Docker
   bridge networks — host→container traffic must never enter the TUN.
-- Rule order is priority: physical/Tailscale/private guards first, category-ads-all REJECT second, AI/Google/Spotify third, free-NL porn/torrent signals fourth, MATCH last.
+- Rule order is priority: physical/Tailscale/private guards first, category-ads-all REJECT second, AI/Google/Spotify/Grok/xAI third, free-NL porn/torrent signals fourth, MATCH last.
 - IPv6 guards mirror the IPv4 ones: the Tailscale ULA rule sits before
   `SRC-PORT,443`, and private/link-local v6 exits `via-physical`.

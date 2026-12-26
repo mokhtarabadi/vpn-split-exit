@@ -1,12 +1,12 @@
 # vpn-split-exit
 
-Headless-Linux exit node where **one Mihomo process** owns all routing and both upstream tunnels. Domain/SNI matching routes AI services, Google, and Spotify through a **Proton WireGuard** outbound (US), while all other traffic exits through a **native Cloudflare WARP MASQUE** outbound (`type: masque`). The host advertises itself as a **Tailscale exit node**, so peers inherit the split. Full IPv4 + IPv6 on both exits.
+Headless-Linux exit node where **one Mihomo process** owns all routing and both upstream tunnels. Domain/SNI matching routes AI services (OpenAI, Anthropic, Gemini, Grok/xAI), Google, and Spotify through a **Proton WireGuard** outbound (US), while all other traffic exits through a **native Cloudflare WARP MASQUE** outbound (`type: masque`). The host advertises itself as a **Tailscale exit node**, so peers inherit the split. Full IPv4 + IPv6 on both exits.
 
 ## How It Works
 
 ```
 host apps ─┐
-Tailscale  ├─► mihomo0 TUN (rule 9000 / table 2022) ─┬─► via-proton    (type: wireguard, US) AI · Google · Spotify
+Tailscale  ├─► mihomo0 TUN (rule 9000 / table 2022) ─┬─► via-proton    (type: wireguard, US) AI (incl. Grok/xAI) · Google · Spotify
 Docker ────┘                                          ├─► via-warp      (type: masque, 443/QUIC) everything else
                                                       ├─► via-physical  (ens3) replies for public :22 · :443
                                                       └─► via-tailscale (tailscale0) 100.64.0.0/10 · *.ts.net

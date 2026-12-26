@@ -287,16 +287,34 @@ for ctrl in ("+.tailscale.com", "+.tailscale.io"):
         raise SystemExit(1)
 
 policy_text = "\n".join(policy_lines)
+xai_domains = ("+.grok.com", "+.x.ai", "+.grok.x.com", "+.grokbot.com", "+.grokipedia.com")
 if preset in ("full", "split"):
-    for rs in ("rule-set:openai", "rule-set:anthropic", "rule-set:google", "rule-set:spotify"):
+    for rs in ("rule-set:openai", "rule-set:anthropic", "rule-set:xai", "rule-set:google", "rule-set:spotify"):
         if not any(rs in pl and "1.1.1.1#via-proton" in pl and "1.0.0.1#via-proton" in pl for pl in policy_lines):
             print(f"missing #via-proton nameserver-policy for {rs}")
+            raise SystemExit(1)
+    for dom in xai_domains:
+        if not any(
+            re.match(rf"^['\"]?{re.escape(dom)}['\"]?\s*:", pl)
+            and "1.1.1.1#via-proton" in pl
+            and "1.0.0.1#via-proton" in pl
+            for pl in policy_lines
+        ):
+            print(f"missing #via-proton nameserver-policy for {dom}")
+            raise SystemExit(1)
+    for forbidden in ("+.x.com", "+.twitter.com"):
+        if any(re.match(rf"^['\"]?{re.escape(forbidden)}['\"]?\s*:", pl) for pl in policy_lines):
+            print(f"forbidden nameserver-policy for {forbidden}")
             raise SystemExit(1)
     print(f"default=#{want_default}, split=#via-proton, listen=198.19.0.1:53, no 8.8.8.8")
 else:
     if "rule-set:" in policy_text:
         print(f"unexpected rule-set policy in PRESET={preset}")
         raise SystemExit(1)
+    for dom in xai_domains:
+        if any(re.match(rf"^['\"]?{re.escape(dom)}['\"]?\s*:", pl) for pl in policy_lines):
+            print(f"unexpected split domain policy {dom} in PRESET={preset}")
+            raise SystemExit(1)
     print(f"default=#{want_default}, listen=198.19.0.1:53, no 8.8.8.8")
 PY
   )"; then
@@ -548,6 +566,8 @@ case "$PRESET" in
   full|split)
     exit_proof "chatgpt.com" "https://chatgpt.com/cdn-cgi/trace" "US"
     exit_proof "api.openai.com" "https://api.openai.com/cdn-cgi/trace" "US"
+    chain_assert "docs.x.ai" "https://docs.x.ai/" "via-proton"
+    chain_assert "grok.com" "https://grok.com/" "via-proton"
     chain_assert "open.spotify.com" "https://open.spotify.com/" "via-proton"
     chain_assert "gemini.google.com" "https://gemini.google.com/" "via-proton"
     chain_assert "speed.cloudflare.com" "https://speed.cloudflare.com/__down?bytes=4000000" "via-warp"
@@ -564,6 +584,57 @@ case "$PRESET" in
     chain_assert "speed.cloudflare.com" "https://speed.cloudflare.com/__down?bytes=4000000" "via-warp"
     ;;
 esac
+_xai_provider_check() {
+  # Validate /providers/rules JSON for the xai rule-provider (ADR-023):
+  # full|split require HTTP 200 with Domain:MrsRule and positive int ruleCount;
+  # proton|warp require HTTP 200 with xai absent. Fails closed on malformed JSON.
+  local preset="$1" http_code="$2" json_file="$3"
+  if [ "$http_code" != "200" ]; then
+    fail "xai rule-provider check failed (HTTP '${http_code:-err}', expected 200)"
+    return
+  fi
+  local msg
+  if msg="$(PRESET_NAME="$preset" python3 - "$json_file" <<'PY'
+import json, os, sys
+preset = os.environ["PRESET_NAME"]
+try:
+    with open(sys.argv[1], "r", encoding="utf-8") as fh:
+        data = json.load(fh)
+except (OSError, ValueError):
+    print("invalid JSON payload")
+    raise SystemExit(2)
+providers = data.get("providers") if isinstance(data, dict) else None
+if not isinstance(providers, dict):
+    print("missing providers dict")
+    raise SystemExit(2)
+entry = providers.get("xai")
+if preset in ("full", "split"):
+    if not isinstance(entry, dict):
+        print("xai provider missing in /providers/rules")
+        raise SystemExit(1)
+    behavior = entry.get("behavior", "")
+    fmt = entry.get("format", "")
+    count = entry.get("ruleCount")
+    if behavior != "Domain" or fmt != "MrsRule" or isinstance(count, bool) or not isinstance(count, int) or count <= 0:
+        print(f"invalid xai provider metadata ({behavior}:{fmt}:{count!r})")
+        raise SystemExit(3)
+    print(f"{behavior}:{fmt}:{count}")
+else:
+    if "xai" in providers:
+        print(f"unexpected xai provider present under PRESET={preset}")
+        raise SystemExit(1)
+    print(f"absent as expected for PRESET={preset}")
+PY
+  )"; then
+    pass "xai rule-provider ($msg)"
+  else
+    fail "xai rule-provider check failed (${msg:-unknown})"
+  fi
+}
+_xai_prov_tmp="$(mktemp)"
+_xai_prov_code="$(curl -s -o "$_xai_prov_tmp" -w '%{http_code}' -m 5 http://127.0.0.1:9090/providers/rules || true)"
+_xai_provider_check "$PRESET" "$_xai_prov_code" "$_xai_prov_tmp"
+rm -f "$_xai_prov_tmp"
 
 echo "== Free-NL provider exit (porn category, ADR-014) =="
 if [ "$FREE_NL_ENABLED" = "1" ]; then

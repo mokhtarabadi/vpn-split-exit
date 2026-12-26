@@ -406,3 +406,19 @@ ships a release containing the fix, then pin that release instead.
 
 **Consequences:** Every exit-node DNS query from both official Tailscale clients and Mihomo `type: tailscale` clients now transits Mihomo's active preset tunnel with zero `194.76.154.0/24` or Google Brussels leak. Rollback: `sudo systemctl stop mihomo` automatically restores `/etc/mihomo/resolv.pre-tailscale.orig` and removes `198.19.0.1/32` from `lo`; reverting the commit and running `sudo PRESET=proton bash mihomo/install-service.sh` rolls back completely.
 
+## ADR-023 (2026-12-26): Route Grok and xAI via Proton in full and split presets
+
+**Status:** Accepted (Manager-approved Grok/xAI-only scope; complements ADR-019 preset gates and ADR-021 tunnel-aligned DNS).
+
+**Context:** Live `full`/`split` routing already sent OpenAI, Anthropic, Google, and Spotify to `via-proton`, while Grok and xAI fell through `MATCH` to `via-warp`. MetaCubeX `meta-rules-dat` publishes `geosite/xai.mrs` and `geosite/xai.list`. The verified list is `+.grok.com`, `+.x.ai`, `+.grok.x.com`, `+.grokbot.com`, and `+.grokipedia.com`. There is no `grok.mrs`. `+.x.ai` covers `api.x.ai` and `docs.x.ai`. `grok.x.com` is not covered by `grok.com`, and routing all of `x.com` or `twitter.com` would pull unrelated X traffic onto Proton.
+
+**Decision:**
+- Keep Grok/xAI split rules inside `USE_SPLIT_RULES=1` only, so `PRESET=full` and `PRESET=split` emit them and `PRESET=proton`/`PRESET=warp` omit them.
+- Add belt-and-braces inline `DOMAIN-SUFFIX` rules for `grok.com`, `x.ai`, `grok.x.com`, `grokbot.com`, and `grokipedia.com`, plus MetaCubeX provider `xai` at `https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/xai.mrs` and `RULE-SET,xai,via-proton`, in `mihomo/render-mihomo-config.sh` and `mihomo/config.example.yaml`.
+- Mirror ADR-021 by resolving those five suffixes and `rule-set:xai` through `[1.1.1.1#via-proton, 1.0.0.1#via-proton]`.
+- Explicitly exclude `x.com` and `twitter.com` from Proton DNS policy and Proton rules so the rest of X stays on the default WARP exit.
+- Extend `mihomo/probe-mihomo.sh` with fail-closed `_dns_tunnel_check` coverage for the new policy, `chain_assert` proofs for `docs.x.ai` and `grok.com` under `full`/`split`, and `_xai_provider_check` against `/providers/rules`.
+- Leave `ts-relay/` untouched. Tailscale peers inherit the server split, and the phone client YAML has no per-service AI rules.
+
+**Consequences:** Grok and xAI DNS and traffic exit Proton US in `full` and `split`, matching the existing AI split, without moving `x.com` or `twitter.com`. Ads `REJECT` stays ahead of the new Proton rules. Rollback: revert the renderer, example YAML, probe, and docs, then the Manager re-runs the current live preset install. No secret files are edited in place.
+
