@@ -48,7 +48,7 @@ Slices: `mihomo/` (routing layer: TUN, WireGuard outbounds, rules), `ts-relay/` 
 2. Write manual reasoning in the active task `## Execution Log & Reasoning`.
 3. Check every `## Acceptance Criteria` + `## Definition of Done` box satisfied by `## Verification Evidence`.
 4. Call `lint_task_file`, then `custom_context_qa_transition` to `tasks/qa/`.
-5. Manual mode: hand off `tasks/qa/<file>` path + fenced QA/review prompt; never call `brain_turn`. Automatic mode: chain QA/review via `brain_turn` with same `task_id`, `Context-Map:` line, and mode line; never ask Manager to ferry task text.
+5. Manual mode (default): hand off `tasks/qa/<file>` path + fenced QA/review prompt; never call `brain_turn`. Relay mode (opt-in via `COGNITIVE_MODE=relay` or `"mode": "relay"`): chain QA/review via `brain_turn` with same `task_id`, `Context-Map:` line, and mode line; never ask Manager to ferry task text. Legacy `automatic` fails closed to `manual`.
 
 ## Gatekeeper Validation (Halt Protocol)
 

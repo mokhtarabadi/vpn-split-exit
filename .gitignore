@@ -32,8 +32,9 @@ ts-relay/clients/ruleset/*.txt
 .opencode/STOP_GOAL
 STOP_GOAL
 
-# Brain session transcripts.
+# Brain session transcripts and relay inbox.
 tasks/.sessions/
+tasks/.relay/
 
 # Custom Context MCP reports
 context-reports/
