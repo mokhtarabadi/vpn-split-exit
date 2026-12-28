@@ -1,6 +1,7 @@
 # Secrets — never commit real keys or configs (placeholders only in repo).
 *.key
 key.pem
+key.txt
 *.local.yaml
 .env
 .env.*
@@ -29,7 +30,6 @@ ts-relay/clients/ruleset/*.txt
 .opencode/goal-evidence.json
 .opencode/goal-gc.log
 .opencode/STOP_GOAL
-.opencode/
 STOP_GOAL
 
 # Brain session transcripts.

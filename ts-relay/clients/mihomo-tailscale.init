@@ -1,0 +1,96 @@
+#!/bin/sh
+# Sibling Docs: ts-relay/README.md | Decisions: ts-relay/DECISIONS.md
+### BEGIN INIT INFO
+# Provides:          mihomo-tailscale
+# Required-Start:    $network $remote_fs
+# Required-Stop:     $network $remote_fs
+# Default-Start:     2 3 4 5
+# Default-Stop:      0 1 6
+# Short-Description: Mihomo Tailscale split-exit client
+### END INIT INFO
+# SysVinit script for MX Linux and other hosts that manage daemons with
+# `service mihomo-tailscale start|stop|status`. Not for the exit-node host.
+
+set -eu
+# pipefail is not POSIX; enable it only when the shell supports it.
+if (set -o pipefail) 2>/dev/null; then set -o pipefail; fi
+
+NAME="mihomo-tailscale"
+MIHOMO_BIN="${MIHOMO_BIN:-/usr/local/bin/mihomo}"
+CLIENT_DIR="${CLIENT_DIR:-/etc/mihomo-client}"
+CONFIG_DST="${CONFIG_DST:-$CLIENT_DIR/config.yaml}"
+PIDFILE="${PIDFILE:-/var/run/mihomo-tailscale.pid}"
+LOGFILE="${LOGFILE:-/var/log/mihomo-tailscale.log}"
+
+is_running() {
+  if [ -f "$PIDFILE" ]; then
+    pid="$(cat "$PIDFILE")"
+    if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+      return 0
+    fi
+  fi
+  return 1
+}
+
+start_svc() {
+  if is_running; then
+    echo "$NAME already running"
+    return 0
+  fi
+  if [ ! -x "$MIHOMO_BIN" ]; then
+    echo "ERROR: $MIHOMO_BIN not found" >&2
+    return 1
+  fi
+  if [ ! -f "$CONFIG_DST" ]; then
+    echo "ERROR: $CONFIG_DST missing" >&2
+    return 1
+  fi
+  "$MIHOMO_BIN" -t -d "$CLIENT_DIR" -f "$CONFIG_DST" >/dev/null
+  SKIP_SYSTEM_IPV6_CHECK=1 "$MIHOMO_BIN" -d "$CLIENT_DIR" -f "$CONFIG_DST" </dev/null >>"$LOGFILE" 2>&1 &
+  echo $! > "$PIDFILE"
+  echo "Started $NAME"
+}
+
+stop_svc() {
+  if ! is_running; then
+    echo "$NAME is not running"
+    rm -f "$PIDFILE"
+    return 0
+  fi
+  pid="$(cat "$PIDFILE")"
+  kill "$pid" || true
+  i=0
+  while kill -0 "$pid" 2>/dev/null && [ "$i" -lt 20 ]; do
+    i=$((i + 1))
+    sleep 0.2
+  done
+  if kill -0 "$pid" 2>/dev/null; then
+    kill -9 "$pid" || true
+  fi
+  rm -f "$PIDFILE"
+  echo "Stopped $NAME"
+}
+
+status_svc() {
+  if is_running; then
+    echo "$NAME is running (pid $(cat "$PIDFILE"))"
+    return 0
+  fi
+  echo "$NAME is not running"
+  return 1
+}
+
+case "${1:-}" in
+  start) start_svc ;;
+  stop) stop_svc ;;
+  restart)
+    stop_svc
+    start_svc
+    ;;
+  status) status_svc ;;
+  *)
+    echo "Usage: $0 {start|stop|restart|status}" >&2
+    echo "MX Linux: service $NAME start" >&2
+    exit 2
+    ;;
+esac

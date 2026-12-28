@@ -14,6 +14,7 @@ Slices: `mihomo/` (routing layer: TUN, WireGuard outbounds, rules), `ts-relay/` 
 - Kanban: `tasks/backlog`, `tasks/in-progress`, `tasks/qa`, `tasks/completed`, `tasks/archive`
 - Slice docs: `mihomo/README.md` + `mihomo/DECISIONS.md`, `ts-relay/README.md` + `ts-relay/DECISIONS.md`, `staging/DECISIONS.md`
 - `DESIGN.md`, `docs/architecture.md`, `docs/data_model.md`: absent, skipped.
+- `.opencode/` exists for agent runtime config. No local `.opencode/skills/` entries are present.
 
 ## Task Management & OpenCode Rules
 
@@ -25,6 +26,12 @@ Slices: `mihomo/` (routing layer: TUN, WireGuard outbounds, rules), `ts-relay/` 
 - No-Manual-DTO: no shared-schema contract exists here; write concrete shell directly, do not invent a shared package.
 - Edit discipline: native `edit`/`write` tools only. Never use python/shell/heredoc/`sed -i` to create or modify files. Shell stays read-only for file content (grep, cat, diff, ls, git status). Non-unique anchor fails loudly.
 - Shell non-interactive only: `set -euo pipefail` on every script, non-interactive flags, no editors/pagers/interactive modes. Never pipe passwords to `sudo -S`.
+- DSP: forbid bash scripts without `set -euo pipefail`. Ban `2>/dev/null` on data commands except reachability probes where failure is the signal and the failure branch is handled. See `docs/conventions.md`.
+- Ledger: this repo has no financial mutations. If they are ever added, require snapshot-on-write and `$ifNull` precedence. See `docs/conventions.md`.
+- Task numbers: keep them only in code comments, `CHANGELOG.md` entries, task files, history archives, and HTML comments. Never put them in prompt prose, headings, or skill instructions.
+- Informal input: do not execute raw, informal, or non-English prompts directly. Load `prompt-refactor` first. XML task blocks are exempt.
+- MCP reports: generate context reports with `custom_context_read_source_files` and tree reports with `custom_context_create_tree_report`. Hand the saved path to the Manager. Do not read `context-reports/` files inline.
+- Manual-mode maps: save discovery paths in one context report and hand that path to the Manager. Do not call `brain_turn` in manual mode.
 - DSP + ledger + SOLID + datetime rules live in `docs/conventions.md` and bind every change.
 
 ## Zero-Autonomous-Commit (ZAC)

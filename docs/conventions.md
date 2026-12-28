@@ -6,7 +6,7 @@ UTC at rest; ISO-8601 with offset at API boundaries; inject clocks in scripts th
 
 ## SOLID Programming Guidelines
 
-SRP one reason to change per script; OCP extend via new hook/script not edits to working paths; LSP hooks stay interchangeable; ISP small focused scripts; DIP depend on `render-config.sh` output contract, not internals. Pragmatic guardrails: no speculative abstractions, no cleanup beyond scope.
+SRP one reason to change per script; OCP extend via new hook/script not edits to working paths; LSP hooks stay interchangeable; ISP small focused scripts; DIP depend on `mihomo/render-mihomo-config.sh` output contract, not internals. Pragmatic guardrails: no speculative abstractions, no cleanup beyond scope.
 
 ## Universal Financial Ledger Standard
 
@@ -17,8 +17,8 @@ No financial mutations in this repo. If ever added: snapshot-on-write, `$ifNull`
 - Every `*.sh` starts `set -euo pipefail` (plus `-u` safe reads).
 - Never mask data-command errors with `2>/dev/null` except reachability probes where failure is the signal (curl/status paths) — and then handle the failure branch explicitly.
 - Never `echo` secrets; mask keys (`PrivateKey=<redacted>` in DRY_RUN).
-- Idempotent scripts: safe to re-run (`install-service.sh`, `install-root.sh`, hooks use `ip route replace`).
-- Sidecar isolation: generated system files (`/etc/wireguard/proton.conf`, `/etc/usque/*`, systemd drop-ins) are sidecars, never edited in place.
+- Idempotent scripts: safe to re-run (`mihomo/install-service.sh`, `ts-relay/install.sh`, hooks use `ip route replace`).
+- Sidecar isolation: generated system files (`/etc/wireguard/proton.conf`, `/etc/usque/*`, `/etc/mihomo/config.yaml`, systemd drop-ins) are sidecars, never edited in place.
 
 ## Living Folder Docs Standard
 

@@ -59,19 +59,43 @@ Because `tsnet` inside Mihomo uses the phone's OS DNS (`/system/etc/hosts`), poi
 - **Direct outbound:** built-in `DIRECT` cannot be overridden (`proxy DIRECT is the duplicate name`). The client uses `direct` (`type: direct`, `ip-version: dual`) for Iranian and bootstrap traffic.
 - **Rules:** Iranian DNS direct -> `private` direct -> `category-ads-all` reject (`Chocolate4U/Iran-clash-rules`, Persian plus global ads, placed ahead of Iranian direct rules so Iranian ads do not bypass into `direct`; keeps `bindhosts` custom-rules-only) -> `ir` / `ircidr` direct -> `MATCH,PROXY` (`tailscale` exit-node).
 
-## 4. Client as a systemd service (Linux, optional)
+## 4. Client installer (systemd, MX Linux sysVinit, rooted Android)
 
-For a Linux client that should run `clients/mihomo-tailscale.yaml` continuously. Do **not** run this on the exit-node host: the unit declares `Conflicts=mihomo.service`, and two full-tunnel TUNs cannot share a host.
+Copy `clients/key.txt.example` to gitignored `clients/key.txt` and put the real Tailscale auth key on the first non-comment line. The installer autofills `auth-key` and never prints the key. Do **not** run this on the exit-node host: the client TUN conflicts with `mihomo.service`.
 
 ```bash
+cp ts-relay/clients/key.txt.example ts-relay/clients/key.txt
+# edit key.txt and replace tskey-auth-xxxx
 sudo bash ts-relay/clients/install-client-service.sh
-# first run installs /etc/mihomo-client/config.yaml and stops at the placeholder
-sudoedit /etc/mihomo-client/config.yaml   # replace tskey-auth-xxxx and set exit-node
-sudo bash ts-relay/clients/install-client-service.sh
-sudo systemctl enable --now mihomo-tailscale.service
 ```
 
-- The unit sets `SKIP_SYSTEM_IPV6_CHECK=1`, so the TUN v6 address and `fake-ip-range6` survive on v4-only hosts.
-- The installer never overwrites an existing `/etc/mihomo-client/config.yaml` (it holds the auth key and tsnet state).
+### systemd Linux
+
+```bash
+sudo systemctl enable --now mihomo-tailscale.service
+# or: sudo ~/mihomo-tailscale-client.sh start
+```
+
+### MX Linux without systemd (sysVinit)
+
+MX Linux Xfce/Fluxbox sysVinit editions manage daemons with `service`, not `systemctl`.
+
+```bash
+sudo service mihomo-tailscale start
+sudo service mihomo-tailscale status
+```
+
+### Rooted Android (full root)
+
+Requires `su`/root and `bash` on the device. The installer writes `/data/adb/mihomo-client`, a Magisk/KernelSU/APatch boot hook at `/data/adb/service.d/mihomo-tailscale.sh`, and a shortcut at `/sdcard/mihomo-tailscale-client.sh` when shared storage is writable. Place an Android Mihomo binary at `/data/adb/mihomo-client/mihomo` or set `MIHOMO_BIN`. Installed `control.sh` bakes Android paths so the boot hook and `su` start command need no extra environment.
+
+```bash
+su -c 'bash ts-relay/clients/install-client-service.sh'
+su -c '/data/adb/mihomo-client/control.sh start'
+su -c 'sh /sdcard/mihomo-tailscale-client.sh start'
+```
+
+- Linux installs set `SKIP_SYSTEM_IPV6_CHECK=1`, so the TUN v6 address and `fake-ip-range6` survive on v4-only hosts.
+- The installer keeps an existing config when it already holds a real auth key, and autofills from `key.txt` when the placeholder is still present.
 - Validate-only unless you pass `ENABLE_MIHOMO_CLIENT=1`.
-- Rollback: `sudo systemctl disable --now mihomo-tailscale.service`.
+- Rollback: `sudo systemctl disable --now mihomo-tailscale.service`, or `sudo service mihomo-tailscale stop`, or `su -c '/data/adb/mihomo-client/control.sh stop'`.

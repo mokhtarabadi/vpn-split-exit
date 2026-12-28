@@ -1,0 +1,3 @@
+# Copy this file to key.txt (gitignored) and replace the placeholder.
+# The installer reads the first non-comment line and never prints the key.
+tskey-auth-xxxx
