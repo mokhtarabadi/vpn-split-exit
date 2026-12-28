@@ -422,3 +422,16 @@ ships a release containing the fix, then pin that release instead.
 
 **Consequences:** Grok and xAI DNS and traffic exit Proton US in `full` and `split`, matching the existing AI split, without moving `x.com` or `twitter.com`. Ads `REJECT` stays ahead of the new Proton rules. Rollback: revert the renderer, example YAML, probe, and docs, then the Manager re-runs the current live preset install. No secret files are edited in place.
 
+## ADR-024 (2026-12-28): Selectable MetaCubeX categories (Task 18)
+
+**Status:** Accepted (research + implementation in progress).
+
+**Context:** The renderer hard-coded `category-ads-all` for ads and `category-porn` for the free-NL exit. Operators wanted a lighter ads set and more free-NL categories, but without losing validation or rollback.
+
+**Decision:** Add two env-gated knobs:
+- `ADS_CATEGORY` (default `category-ads-all`; allow-list `category-ads`, `category-ads-all`, `category-ads-and-telemetry`, `category-ads-ir`) selects the ads rule-provider name and REJECT rule.
+- `FREE_NL_CATEGORIES` (comma list, default `category-porn`; allow-list `category-porn`, `category-pt`, `category-public-tracker`, `category-proxy-tunnels`, `category-vpnservices`, `category-cryptocurrency`, `category-betting-ru`) emits one provider block and one `RULE-SET,...,via-free-nl` per entry; empty disables category rules but keeps torrent signals and overrides.
+Both validate strictly (no whitespace/quotes/backslashes, allow-list) and fail closed. Preset scoping unchanged: free-NL only in `full`.
+
+**Consequences:** Backward compatible (defaults reproduce prior output). Probe and docs become data-driven. Opt-in categories stay off by default to avoid misrouting.
+

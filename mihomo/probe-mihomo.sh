@@ -43,7 +43,31 @@ case "$ADS_BLOCK_ENABLED" in
   0|1) ;;
   *) echo "ERROR: ADS_BLOCK_ENABLED must be 0 or 1 (got '$ADS_BLOCK_ENABLED')" >&2; exit 1 ;;
 esac
-echo "== Probe preset: $PRESET (free_nl=$FREE_NL_ENABLED, ads=$ADS_BLOCK_ENABLED) =="
+ADS_CATEGORY="${ADS_CATEGORY:-category-ads-all}"
+case "$ADS_CATEGORY" in
+  category-ads|category-ads-all|category-ads-and-telemetry|category-ads-ir) ;;
+  *) echo "ERROR: ADS_CATEGORY must be one of category-ads, category-ads-all, category-ads-and-telemetry, category-ads-ir (got '$ADS_CATEGORY')" >&2; exit 1 ;;
+esac
+if [ "$PRESET" = "full" ]; then
+  if [ "${FREE_NL_CATEGORIES+x}" != "x" ]; then FREE_NL_CATEGORIES="category-porn"; fi
+  if [ "${FREE_NL_ENABLED:-1}" = "0" ]; then FREE_NL_CATEGORIES=""; fi
+  if [ -n "$FREE_NL_CATEGORIES" ]; then
+    case "$FREE_NL_CATEGORIES" in
+      *[[:space:]\"\'#\\]*) echo "ERROR: FREE_NL_CATEGORIES must not contain whitespace, quotes, '#', or backslashes" >&2; exit 1 ;;
+    esac
+    IFS=',' read -ra _fnl_probe_cats <<< "$FREE_NL_CATEGORIES"
+    for _c in "${_fnl_probe_cats[@]}"; do
+      [ -z "$_c" ] && { echo "ERROR: FREE_NL_CATEGORIES contains an empty entry" >&2; exit 1; }
+      case "$_c" in
+        category-porn|category-pt|category-public-tracker|category-proxy-tunnels|category-vpnservices|category-cryptocurrency|category-betting-ru) ;;
+        *) echo "ERROR: FREE_NL_CATEGORIES contains unsupported category '$_c'" >&2; exit 1 ;;
+      esac
+    done
+  fi
+else
+  FREE_NL_CATEGORIES=""
+fi
+echo "== Probe preset: $PRESET (free_nl=$FREE_NL_ENABLED, ads=$ADS_BLOCK_ENABLED, ads_category=$ADS_CATEGORY) =="
 
 echo "== Mihomo service / TUN =="
 if [ "$(systemctl is-active mihomo.service 2>/dev/null)" = "active" ]; then pass "mihomo.service active"; else fail "mihomo.service not active"; fi
@@ -724,7 +748,7 @@ else
   pass "retired cache /etc/mihomo/providers/free-us.yaml absent"
 fi
 
-echo "== Ads blocking (category-ads-all, ADR-018) =="
+echo "== Ads blocking ($ADS_CATEGORY, ADR-018) =="
 _ads_reject_check() {
   # Classify curl exit code and HTTP status for live REJECT proof:
   # only genuine TCP/TLS reject codes (7, 35, 52, 55, 56) with HTTP 000 pass.
@@ -747,8 +771,8 @@ _ads_prov_code="$(curl -s -o "$_ads_prov_tmp" -w '%{http_code}' -m 5 http://127.
 if [ "${ADS_BLOCK_ENABLED:-1}" = "1" ]; then
   # Fail closed on non-200, malformed, or non-dict JSON; require Domain + MrsRule + positive int ruleCount.
   if [ "$_ads_prov_code" = "200" ]; then
-    if _ads_prov_info="$(python3 - "$_ads_prov_tmp" <<'PY'
-import json, sys
+    if _ads_prov_info="$(ADS_CATEGORY="$ADS_CATEGORY" python3 - "$_ads_prov_tmp" <<'PY'
+import json, os, sys
 try:
     with open(sys.argv[1], "r", encoding="utf-8") as fh:
         data = json.load(fh)
@@ -757,7 +781,7 @@ except (OSError, ValueError):
 providers = data.get("providers") if isinstance(data, dict) else None
 if not isinstance(providers, dict):
     raise SystemExit(2)
-entry = providers.get("category-ads-all")
+entry = providers.get(os.environ["ADS_CATEGORY"])
 if not isinstance(entry, dict):
     raise SystemExit(1)
 behavior = entry.get("behavior", "")
@@ -768,7 +792,7 @@ if behavior != "Domain" or fmt != "MrsRule" or isinstance(count, bool) or not is
 print(f"{behavior}:{fmt}:{count}")
 PY
     )"; then
-      pass "category-ads-all rule-provider active ($_ads_prov_info)"
+      pass "$ADS_CATEGORY rule-provider active ($_ads_prov_info)"
     else
       fail "category-ads-all rule-provider missing, empty, or invalid in /providers/rules"
     fi
@@ -783,8 +807,8 @@ PY
 else
   # Fail closed when disabled: require HTTP 200 confirming category-ads-all is absent.
   if [ "$_ads_prov_code" = "200" ]; then
-    if python3 - "$_ads_prov_tmp" <<'PY'
-import json, sys
+    if ADS_CATEGORY="$ADS_CATEGORY" python3 - "$_ads_prov_tmp" <<'PY'
+import json, os, sys
 try:
     with open(sys.argv[1], "r", encoding="utf-8") as fh:
         data = json.load(fh)
@@ -793,13 +817,13 @@ except (OSError, ValueError):
 providers = data.get("providers") if isinstance(data, dict) else None
 if not isinstance(providers, dict):
     raise SystemExit(2)
-if "category-ads-all" in providers:
+if os.environ["ADS_CATEGORY"] in providers:
     raise SystemExit(1)
 PY
     then
-      pass "ADS_BLOCK_ENABLED=0: category-ads-all rule-provider absent from /providers/rules"
+      pass "ADS_BLOCK_ENABLED=0: $ADS_CATEGORY rule-provider absent from /providers/rules"
     else
-      fail "ADS_BLOCK_ENABLED=0 but category-ads-all rule-provider still present or payload invalid"
+      fail "ADS_BLOCK_ENABLED=0 but $ADS_CATEGORY rule-provider still present or payload invalid"
     fi
   else
     fail "ADS_BLOCK_ENABLED=0: /providers/rules check failed (HTTP '${_ads_prov_code:-err}', expected 200)"

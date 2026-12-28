@@ -23,7 +23,7 @@ Mihomo decides every route and transports both tunnels in one process.
 
 | Traffic | Exit | Mechanism |
 |---|---|---|
-| Ads & trackers | REJECT (immediate) | RULE-SET provider category-ads-all (MetaCubeX .mrs) after physical/Tailscale/private guards and before AI/Google/Spotify/Grok/xAI; disable with ADS_BLOCK_ENABLED=0 (ADR-018) |
+| Ads & trackers | REJECT (immediate) | RULE-SET provider selected by `ADS_CATEGORY` (default `category-ads-all`; alternatives `category-ads`, `category-ads-and-telemetry`, `category-ads-ir`) from MetaCubeX .mrs, after physical/Tailscale/private guards and before AI/Google/Spotify/Grok/xAI; disable with ADS_BLOCK_ENABLED=0 (ADR-018/Task 18) |
 | AI services (OpenAI/ChatGPT, Anthropic/Claude, Gemini, Grok/xAI) | Proton US via WireGuard outbound `via-proton` | inline suffixes + RULE-SET providers `openai`, `anthropic`, `xai`, `google`; `x.com` and `twitter.com` stay on `via-warp` (ADR-023) |
 | Google services | Proton | RULE-SET `google` + `GEOIP,google,no-resolve` belt-and-braces |
 | Spotify | Proton | inline suffixes + RULE-SET `spotify` |
@@ -31,7 +31,7 @@ Mihomo decides every route and transports both tunnels in one process.
 | TCP :443 relay replies | Physical `ens3` | `SRC-PORT,443` rule after the `100.64.0.0/10` tailscale rule, so Tailscale-peer 443 replies stay on `tailscale0` |
 | Tailscale CGNAT + `*.ts.net` | `tailscale0` | dedicated outbound; exit-node transit is **captured** by TUN and routed by the same rules (ADR-006) |
 | Docker containers | via Mihomo rules | bridges in `tun.include-interface`: container egress transits TUN (ADR-008); loopback-bound published ports unaffected |
-| Porn category + BitTorrent signals | Free NL via `via-free-nl` url-test group | RULE-SET `category-porn` plus explicit `DOMAIN-SUFFIX` overrides for sites missing from the set (`onlyfans.com`, `fansly.com`, `fux.com`); `DOMAIN-KEYWORD,torrent`; `DST-PORT,6881-6889` (tracker/keyword/port signals only — peer traffic on randomized ports is not matched, ADR-012/014). ECH-encrypted SNI cannot be sniffed by mihomo and falls to `MATCH` (WARP); DoH alone does not break routing when SNI is present |
+| Porn category + BitTorrent signals | Free NL via `via-free-nl` url-test group | RULE-SETs selected by `FREE_NL_CATEGORIES` (default `category-porn`; optional `category-pt`, `category-public-tracker`, `category-proxy-tunnels`, `category-vpnservices`, `category-cryptocurrency`, `category-betting-ru`) plus explicit `DOMAIN-SUFFIX` overrides for sites missing from the set (`onlyfans.com`, `fansly.com`, `fux.com`); `DOMAIN-KEYWORD,torrent`; `DST-PORT,6881-6889` (tracker/keyword/port signals only — peer traffic on randomized ports is not matched, ADR-012/014). ECH-encrypted SNI cannot be sniffed by mihomo and falls to `MATCH` (WARP); DoH alone does not break routing when SNI is present |
 | Everything else | WARP via native MASQUE | `MATCH,via-warp` |
 
 Both `via-proton` (`type: wireguard`) and `via-warp` (`type: masque`) run
@@ -124,6 +124,6 @@ sudo systemctl disable --now mihomo.service
   TUN table (loop avoidance, ADR-006/010).
 - `route-exclude-address` always contains the physical subnet and Docker
   bridge networks — host→container traffic must never enter the TUN.
-- Rule order is priority: physical/Tailscale/private guards first, category-ads-all REJECT second, AI/Google/Spotify/Grok/xAI third, free-NL porn/torrent signals fourth, MATCH last.
+- Rule order is priority: physical/Tailscale/private guards first, the selected ads category (`ADS_CATEGORY`, default `category-ads-all`) REJECT second, AI/Google/Spotify/Grok/xAI third, free-NL category/torrent signals fourth, MATCH last.
 - IPv6 guards mirror the IPv4 ones: the Tailscale ULA rule sits before
   `SRC-PORT,443`, and private/link-local v6 exits `via-physical`.

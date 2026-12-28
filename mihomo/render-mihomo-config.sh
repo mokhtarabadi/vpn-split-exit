@@ -47,6 +47,16 @@ if [ "$PRESET" = "full" ]; then
     0|1) ;;
     *) echo "ERROR: FREE_NL_ENABLED must be 0 or 1 (got '$FREE_NL_ENABLED')" >&2; exit 1 ;;
   esac
+  # Selectable free-NL category set (task 18). Comma list of allow-listed
+  # category-* bases; default preserves historical behavior (category-porn).
+  # Empty disables all category rules but keeps torrent signals. Use +x (not
+  # :-) so an explicitly empty value is honored instead of reset to default.
+  if [ "${FREE_NL_CATEGORIES+x}" != "x" ]; then
+    FREE_NL_CATEGORIES="category-porn"
+  fi
+  if [ "$FREE_NL_ENABLED" = "0" ]; then
+    FREE_NL_CATEGORIES=""
+  fi
   # Validate FREE_NL_URL before unquoted YAML interpolation to block scheme errors
   # and YAML key/comment injection (including newlines caught by [[:space:]]).
   case "$FREE_NL_URL" in
@@ -59,6 +69,20 @@ if [ "$PRESET" = "full" ]; then
       exit 1
       ;;
   esac
+  # Validate FREE_NL_CATEGORIES (comma list, allow-list, no injection).
+  if [ -n "$FREE_NL_CATEGORIES" ]; then
+    case "$FREE_NL_CATEGORIES" in
+      *[[:space:]\"\'#\\]*) echo "ERROR: FREE_NL_CATEGORIES must not contain whitespace, quotes, '#', or backslashes" >&2; exit 1 ;;
+    esac
+    IFS=',' read -ra _fnl_cats <<< "$FREE_NL_CATEGORIES"
+    for _c in "${_fnl_cats[@]}"; do
+      [ -z "$_c" ] && { echo "ERROR: FREE_NL_CATEGORIES contains an empty entry" >&2; exit 1; }
+      case "$_c" in
+        category-porn|category-pt|category-public-tracker|category-proxy-tunnels|category-vpnservices|category-cryptocurrency|category-betting-ru) ;;
+        *) echo "ERROR: FREE_NL_CATEGORIES contains unsupported category '$_c'" >&2; exit 1 ;;
+      esac
+    done
+  fi
 else
   if [ "${FREE_NL_ENABLED+x}" = "x" ] && [ "$FREE_NL_ENABLED" != "0" ]; then
     echo "ERROR: FREE_NL_ENABLED='$FREE_NL_ENABLED' is only supported with PRESET=full (got PRESET='$PRESET')" >&2
@@ -70,6 +94,7 @@ else
   fi
   FREE_NL_ENABLED="0"
   FREE_NL_URL=""
+  FREE_NL_CATEGORIES=""
 fi
 # Server-side ad blocking (ADR-018/019): defaults on in full/split and off in
 # simple proton/warp presets so simple mode emits zero external rule-providers
@@ -82,6 +107,13 @@ ADS_BLOCK_ENABLED="${ADS_BLOCK_ENABLED:-$_default_ads}"
 case "$ADS_BLOCK_ENABLED" in
   0|1) ;;
   *) echo "ERROR: ADS_BLOCK_ENABLED must be 0 or 1 (got '$ADS_BLOCK_ENABLED')" >&2; exit 1 ;;
+esac
+# Selectable ads rule set (task 18): default keeps the historical category-ads-all
+# for backward compat; operators may opt into a lighter or telemetry-inclusive set.
+ADS_CATEGORY="${ADS_CATEGORY:-category-ads-all}"
+case "$ADS_CATEGORY" in
+  category-ads|category-ads-all|category-ads-and-telemetry|category-ads-ir) ;;
+  *) echo "ERROR: ADS_CATEGORY must be one of category-ads, category-ads-all, category-ads-and-telemetry, category-ads-ir (got '$ADS_CATEGORY')" >&2; exit 1 ;;
 esac
 # Derive preset capabilities so outbounds, secret parsing, sniffer, and rules
 # stay consistent from one single source of truth.
@@ -262,7 +294,7 @@ emit_config() {
   # provider, and torrent-signal rules. Empty when FREE_NL_ENABLED=0 so the
   # heredoc below expands to the pre-existing shape. No filter: ss, vless,
   # vmess, trojan, and hysteria2 in the clash file all stay eligible.
-  local free_nl_block="" free_nl_porn_block="" free_nl_rules_block=""
+  local free_nl_block="" free_nl_category_block="" free_nl_rules_block=""
   if [ "$FREE_NL_ENABLED" = "1" ]; then
     free_nl_block="$(cat <<FREE_NL_EOF
 proxy-providers:
@@ -292,41 +324,78 @@ proxy-groups:
     lazy: true
 FREE_NL_EOF
 )"
-    free_nl_porn_block="$(cat <<FREE_PORN_EOF
-  category-porn:
+    # Build one provider block + one RULE-SET line per selected category.
+    # De-duplicate and sort for deterministic output.
+    _fnl_seen=""
+    _fnl_cats_sorted=""
+    if [ -n "$FREE_NL_CATEGORIES" ]; then
+      IFS=',' read -ra _fnl_arr <<< "$FREE_NL_CATEGORIES"
+      for _c in "${_fnl_arr[@]}"; do
+        case " $_fnl_seen " in *" $_c "*) continue ;; esac
+        _fnl_seen="$_fnl_seen $_c"
+        _fnl_cats_sorted="$_fnl_cats_sorted $_c"
+      done
+    fi
+    free_nl_category_block=""
+    free_nl_rules_block=""
+    for _c in $_fnl_cats_sorted; do
+      if [ -z "$free_nl_category_block" ]; then
+        free_nl_category_block="  $_c:
     type: http
     behavior: domain
     format: mrs
     interval: 86400
     proxy: DIRECT
-    path: ./rules/category-porn.mrs
-    url: https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/category-porn.mrs
-FREE_PORN_EOF
-)"
-    free_nl_rules_block='  - RULE-SET,category-porn,via-free-nl
+    path: ./rules/$_c.mrs
+    url: https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/$_c.mrs"
+      else
+        free_nl_category_block="$free_nl_category_block
+  $_c:
+    type: http
+    behavior: domain
+    format: mrs
+    interval: 86400
+    proxy: DIRECT
+    path: ./rules/$_c.mrs
+    url: https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/$_c.mrs"
+      fi
+      if [ -z "$free_nl_rules_block" ]; then
+        free_nl_rules_block="  - RULE-SET,$_c,via-free-nl"
+      else
+        free_nl_rules_block="$free_nl_rules_block
+  - RULE-SET,$_c,via-free-nl"
+      fi
+    done
+    # Always keep the torrent signals and explicit overrides.
+    if [ -n "$free_nl_rules_block" ]; then
+      free_nl_rules_block="$free_nl_rules_block
   - DOMAIN-SUFFIX,onlyfans.com,via-free-nl
   - DOMAIN-SUFFIX,fansly.com,via-free-nl
   - DOMAIN-SUFFIX,fux.com,via-free-nl
   - DOMAIN-KEYWORD,torrent,via-free-nl
-  - DST-PORT,6881-6889,via-free-nl'
+  - DST-PORT,6881-6889,via-free-nl"
+    else
+      free_nl_rules_block="  - DOMAIN-SUFFIX,onlyfans.com,via-free-nl
+  - DOMAIN-SUFFIX,fansly.com,via-free-nl
+  - DOMAIN-SUFFIX,fux.com,via-free-nl
+  - DOMAIN-KEYWORD,torrent,via-free-nl
+  - DST-PORT,6881-6889,via-free-nl"
+    fi
   fi
   # ADR-018 server-side ad blocking: MetaCubeX category-ads-all.mrs domain
   # rule-provider and REJECT rule. Empty when ADS_BLOCK_ENABLED=0 so operators
   # have instant single-command rollback without modifying tracked scripts.
   local ads_provider_block="" ads_rules_block=""
   if [ "$ADS_BLOCK_ENABLED" = "1" ]; then
-    ads_provider_block="$(cat <<'ADS_PROV_EOF'
-  category-ads-all:
+    ads_provider_block="  $ADS_CATEGORY:
     type: http
     behavior: domain
     format: mrs
     interval: 86400
     proxy: DIRECT
-    path: ./rules/category-ads-all.mrs
-    url: https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/category-ads-all.mrs
-ADS_PROV_EOF
-)"
-    ads_rules_block='  - RULE-SET,category-ads-all,REJECT'
+    path: ./rules/$ADS_CATEGORY.mrs
+    url: https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/$ADS_CATEGORY.mrs"
+    ads_rules_block="  - RULE-SET,$ADS_CATEGORY,REJECT"
   fi
 cat <<YAML_EOF
 # Generated by render-mihomo-config.sh — preset=$PRESET ads=$ADS_BLOCK_ENABLED free_nl=$FREE_NL_ENABLED (secrets only in root-owned real render; DRY_RUN masked).
@@ -548,12 +617,12 @@ ${ads_provider_block}"
       rule_providers_block="$ads_provider_block"
     fi
   fi
-  if [ -n "$free_nl_porn_block" ]; then
+  if [ -n "$free_nl_category_block" ]; then
     if [ -n "$rule_providers_block" ]; then
       rule_providers_block="${rule_providers_block}
-${free_nl_porn_block}"
+${free_nl_category_block}"
     else
-      rule_providers_block="$free_nl_porn_block"
+      rule_providers_block="$free_nl_category_block"
     fi
   fi
   if [ -n "$rule_providers_block" ]; then
